@@ -37,23 +37,24 @@ export function InfoPanel({
           onClick={onClose}
           data-testid="info-close-btn"
           aria-label="Close info panel"
-          className="rounded-sm border border-current/25 px-1.5 py-0.5 font-mono text-[10px] hover:bg-current/10"
+          className="min-h-[36px] sm:min-h-[28px] rounded-sm border border-current/25 px-2.5 py-1 font-mono text-[10px] hover:bg-current/10"
         >
           Close
         </button>
       </div>
 
       <p className={`mt-2.5 ${muted}`}>
-        A peaceful pixel-art Vietnamese neighborhood (<code className="font-mono text-[10px]">960×540</code>)
+        A peaceful pixel-art Vietnamese neighborhood (<code className="font-mono text-[10px]">960x540</code>)
         featuring <em>Komorebi (木漏れ日)</em> bookshop, <em>Tiệm Tạp Hóa</em>,{" "}
         <em>Residence No. 17</em>, <em>Xe Bánh Mì</em>, <em>Cà Phê Hẻm</em> with its white seal
-        mascot, <em>Tiệm Sửa Xe</em>, <em>Hẻm 18</em>, and the <em>HCMUTE</em> campus entrance.
+        mascot, <em>Tiệm Sửa Xe</em>, <em>Hẻm 18</em>, and an artistic tribute to the <em>HCMUTE</em>{" "}
+        campus entrance.
       </p>
 
       {/* Settings */}
       <div className="mt-3 border-t border-current/15 pt-2.5">
         <p className="font-mono text-[10px] uppercase tracking-wider opacity-80">Settings</p>
-        <label className="mt-1.5 flex cursor-pointer items-center justify-between gap-2">
+        <label className="mt-1.5 flex min-h-[36px] sm:min-h-[28px] cursor-pointer items-center justify-between gap-2">
           <span>Show creator credit</span>
           <input
             type="checkbox"
@@ -68,18 +69,23 @@ export function InfoPanel({
       <div className="mt-3 border-t border-current/15 pt-2.5">
         <p className="font-mono text-[10px] uppercase tracking-wider opacity-80">Controls</p>
         <ul className={`mt-1 space-y-0.5 ${muted}`}>
-          <li>• Click the neighborhood noticeboard (or press Board)</li>
-          <li>• Drag canvas or use + / − buttons to explore &amp; zoom</li>
-          <li>• Press <kbd className="font-mono">F</kbd> for Focus Mode, <kbd className="font-mono">Esc</kbd> to restore</li>
+          <li>- Click the neighborhood noticeboard (or press Board)</li>
+          <li>- Drag, pinch, or use + / - buttons to explore &amp; zoom</li>
+          <li>- Press <kbd className="font-mono">F</kbd> for Focus Mode, <kbd className="font-mono">Esc</kbd> to close panels</li>
         </ul>
       </div>
 
-      <div className="mt-3 border-t border-current/15 pt-2.5 text-[11px]">
+      <div className="mt-3 border-t border-current/15 pt-2.5 text-[11px] space-y-1.5">
         <p className={muted}>
-          Phase 1.2 renders demonstration fixtures only. Live GitHub integration, automatic
-          time sync, and NPC scheduling are deferred to later phases.
+          Demo mode (Phase 1.3.1): neighborhood activity, NPCs, road traffic, and animals run
+          from deterministic demo fixtures. Live GitHub integration and automatic timezone lighting
+          are not implemented yet.
         </p>
-        <p className="mt-1.5">
+        <p data-testid="hcmute-disclaimer" className={muted}>
+          Disclaimer: GitHem is an independent creative project and is not affiliated with or
+          endorsed by HCMUTE.
+        </p>
+        <p>
           Crafted by{" "}
           <a
             href={SITE_CONFIG.creatorGithubUrl}
@@ -91,7 +97,7 @@ export function InfoPanel({
           >
             {SITE_CONFIG.creatorName}
           </a>{" "}
-          · Inspired by{" "}
+          - Inspired by{" "}
           <a
             href="https://github.com/y0unglewis/gitgarden"
             target="_blank"

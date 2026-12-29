@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AssetLoader, type LoadedAssetAtlas } from "@/assets/loader";
 import type { AlleySceneModel, InteractiveSpot } from "@/engine/scene-types";
+import { createInitialSimulation } from "@/engine/simulation/simulation-engine";
+import type { SimulationState } from "@/engine/simulation/types";
 import { SCENE_HEIGHT, SCENE_WIDTH } from "@/engine/tilemap";
 import { startLivingSimulationLoop } from "@/renderer/animation-loop";
 import {
@@ -10,6 +12,7 @@ import {
   clampCamera,
   hitTestInteractiveSpots,
   panCamera,
+  setZoomCamera,
   stepZoomCamera,
   type CameraState,
 } from "@/renderer/camera";
@@ -26,6 +29,8 @@ interface AlleyViewportProps {
   onCameraChange: (next: CameraState) => void;
   onSelectInteractiveSpot: (spotId: InteractiveSpot["id"]) => void;
 }
+
+type AssetLoadState = "loading" | "ready" | "error";
 
 export function AlleyViewport({
   scene,
@@ -44,8 +49,10 @@ export function AlleyViewport({
   const cacheRef = useRef<WorldRenderCache | null>(null);
   const cameraRef = useRef<CameraState>(camera);
   const viewportRef = useRef({ width: viewportW, height: viewportH });
-  const lightingRef = useRef(scene.lightingMode);
+  const sceneRef = useRef<AlleySceneModel>(scene);
+  const simRef = useRef<{ seed: number; state: SimulationState } | null>(null);
   const hoveredSpotRef = useRef<InteractiveSpot | null>(null);
+  const onCameraChangeRef = useRef(onCameraChange);
 
   const dragRef = useRef<{
     active: boolean;
@@ -65,16 +72,22 @@ export function AlleyViewport({
     moved: false,
   });
 
+  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchRef = useRef<{ initialDist: number; initialZoom: number } | null>(null);
+
   const [atlas, setAtlas] = useState<LoadedAssetAtlas | null>(null);
+  const [assetState, setAssetState] = useState<AssetLoadState>("loading");
+  const [missingCount, setMissingCount] = useState(0);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [hoverSpotId, setHoverSpotId] = useState<string | null>(null);
 
   cameraRef.current = camera;
   viewportRef.current = { width: viewportW, height: viewportH };
-  lightingRef.current = scene.lightingMode;
+  sceneRef.current = scene;
+  onCameraChangeRef.current = onCameraChange;
 
-  const blitNow = () => {
+  const blitNow = useCallback(() => {
     const canvas = canvasRef.current;
     const cache = cacheRef.current;
     if (!canvas || !cache) return;
@@ -98,10 +111,26 @@ export function AlleyViewport({
       width,
       height,
       dpr,
-      lightingRef.current,
+      sceneRef.current.lightingMode,
       hoveredSpotRef.current,
     );
-  };
+  }, []);
+
+  const applyLoadedAtlas = useCallback((loaded: LoadedAssetAtlas) => {
+    setAtlas(loaded);
+    const count = loaded.missing.size;
+    setMissingCount(count);
+    setAssetState(count === 0 ? "ready" : "error");
+  }, []);
+
+  const handleRetryAssets = useCallback(() => {
+    const loader = loaderRef.current ?? new AssetLoader();
+    loaderRef.current = loader;
+    setAssetState("loading");
+    loader.retryFailed().then((loaded) => {
+      applyLoadedAtlas(loaded);
+    });
+  }, [applyLoadedAtlas]);
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -130,15 +159,42 @@ export function AlleyViewport({
     let active = true;
     const loader = loaderRef.current ?? new AssetLoader();
     loaderRef.current = loader;
+    setAssetState("loading");
     loader.loadAll().then((loaded) => {
       if (!active) return;
-      setAtlas(loaded);
+      applyLoadedAtlas(loaded);
     });
     return () => {
       active = false;
     };
+  }, [applyLoadedAtlas]);
+
+  // Attach native non-passive wheel listener once so preventDefault() triggers zero console warnings
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const dir = e.deltaY < 0 ? "in" : "out";
+      const next = stepZoomCamera(
+        cameraRef.current,
+        dir,
+        viewportRef.current.width,
+        viewportRef.current.height,
+        SCENE_WIDTH,
+        SCENE_HEIGHT,
+      );
+      onCameraChangeRef.current(
+        clampCamera(next, viewportRef.current.width, viewportRef.current.height, SCENE_WIDTH, SCENE_HEIGHT),
+      );
+    };
+    canvas.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      canvas.removeEventListener("wheel", onWheel);
+    };
   }, []);
 
+  // Preserve live SimulationState when lighting changes (only reseed when scene.seed changes!)
   useEffect(() => {
     if (!atlas) return;
     if (!cacheRef.current) {
@@ -146,17 +202,27 @@ export function AlleyViewport({
     }
     const cache = cacheRef.current;
 
+    if (!simRef.current || simRef.current.seed !== scene.seed) {
+      simRef.current = {
+        seed: scene.seed,
+        state: createInitialSimulation(scene),
+      };
+    }
+
     const stop = startLivingSimulationLoop({
       scene,
+      getScene: () => sceneRef.current,
+      initialSim: simRef.current.state,
       reducedMotion,
       freezeClock,
       onRender: (elapsedMs, dynamicEntities, sim) => {
-        cache.renderFrame(scene, atlas, elapsedMs, reducedMotion, dynamicEntities);
+        cache.renderFrame(sceneRef.current, atlas, elapsedMs, reducedMotion, dynamicEntities);
         const canvas = canvasRef.current;
         if (canvas) {
           canvas.dataset.npcCount = String(sim.npcs.length);
           canvas.dataset.animalCount = String(sim.animals.length);
           canvas.dataset.trafficCount = String(sim.traffic.length);
+          canvas.dataset.simElapsed = String(Math.round(sim.elapsedMs));
           canvas.dataset.simFrozen = reducedMotion || freezeClock ? "true" : "false";
         }
         blitNow();
@@ -164,12 +230,12 @@ export function AlleyViewport({
     });
 
     return stop;
-  }, [scene, atlas, reducedMotion, freezeClock]);
+  }, [scene.seed, scene.lightingMode, scene, atlas, reducedMotion, freezeClock, blitNow]);
 
   useEffect(() => {
     if (!atlas || !cacheRef.current) return;
     blitNow();
-  }, [camera, viewportW, viewportH, atlas, hoverSpotId]);
+  }, [camera, viewportW, viewportH, atlas, hoverSpotId, blitNow]);
 
   const pannable = canPanCamera(camera, viewportW, viewportH, SCENE_WIDTH, SCENE_HEIGHT);
 
@@ -178,25 +244,70 @@ export function AlleyViewport({
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   };
 
+  const getTwoPointerDistance = () => {
+    const pts = Array.from(activePointersRef.current.values());
+    if (pts.length < 2) return 0;
+    return Math.hypot(pts[1]!.x - pts[0]!.x, pts[1]!.y - pts[0]!.y);
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.button !== 0) return;
-    dragRef.current = {
-      active: true,
-      pointerId: e.pointerId,
-      startX: e.clientX,
-      startY: e.clientY,
-      lastX: e.clientX,
-      lastY: e.clientY,
-      moved: false,
-    };
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
       // Synthetic pointer events may not hold an active pointer capture
     }
+
+    if (activePointersRef.current.size === 2) {
+      // Cancel any single-pointer drag/click when entering two-finger pinch gesture
+      dragRef.current.active = false;
+      dragRef.current.moved = true;
+      setIsDragging(false);
+      const dist = getTwoPointerDistance();
+      if (dist > 4) {
+        pinchRef.current = { initialDist: dist, initialZoom: cameraRef.current.zoom };
+      }
+      return;
+    }
+
+    if (activePointersRef.current.size === 1) {
+      dragRef.current = {
+        active: true,
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        lastX: e.clientX,
+        lastY: e.clientY,
+        moved: false,
+      };
+    }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activePointersRef.current.has(e.pointerId)) {
+      activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    // Handle active two-finger pinch-to-zoom smoothly without interfering with browser zoom
+    if (activePointersRef.current.size >= 2 && pinchRef.current) {
+      const dist = getTwoPointerDistance();
+      if (dist > 4) {
+        const targetZoom = pinchRef.current.initialZoom * (dist / pinchRef.current.initialDist);
+        const next = setZoomCamera(
+          cameraRef.current,
+          targetZoom,
+          viewportRef.current.width,
+          viewportRef.current.height,
+          SCENE_WIDTH,
+          SCENE_HEIGHT,
+        );
+        onCameraChange(next);
+      }
+      return;
+    }
+
     const local = getLocalCoords(e);
 
     if (!dragRef.current.active || dragRef.current.pointerId !== e.pointerId) {
@@ -243,15 +354,20 @@ export function AlleyViewport({
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    activePointersRef.current.delete(e.pointerId);
+    if (activePointersRef.current.size < 2) {
+      pinchRef.current = null;
+    }
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+
     if (!dragRef.current.active || dragRef.current.pointerId !== e.pointerId) return;
     const wasClick = !dragRef.current.moved;
     dragRef.current.active = false;
     dragRef.current.moved = false;
+    dragRef.current.pointerId = -1;
     setIsDragging(false);
-
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    }
 
     if (wasClick) {
       const local = getLocalCoords(e);
@@ -271,8 +387,12 @@ export function AlleyViewport({
     }
   };
 
-  /** Canceled pointer gestures MUST reset drag state and NEVER trigger a noticeboard click. */
+  /** Canceled pointer gestures MUST reset drag/pinch state and NEVER trigger a noticeboard click. */
   const handlePointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    activePointersRef.current.delete(e.pointerId);
+    if (activePointersRef.current.size < 2) {
+      pinchRef.current = null;
+    }
     if (dragRef.current.pointerId === e.pointerId) {
       dragRef.current.active = false;
       dragRef.current.moved = false;
@@ -282,22 +402,6 @@ export function AlleyViewport({
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
-  };
-
-  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
-    e.preventDefault();
-    const dir = e.deltaY < 0 ? "in" : "out";
-    const next = stepZoomCamera(
-      cameraRef.current,
-      dir,
-      viewportRef.current.width,
-      viewportRef.current.height,
-      SCENE_WIDTH,
-      SCENE_HEIGHT,
-    );
-    onCameraChange(
-      clampCamera(next, viewportRef.current.width, viewportRef.current.height, SCENE_WIDTH, SCENE_HEIGHT),
-    );
   };
 
   const ariaDescription = `Fullscreen pixel-art Vietnamese neighborhood at ${scene.lightingMode}: ${scene.moodCaption}. Includes Komorebi bookshop, grocery, Residence No. 17, Cà Phê Hẻm, repair shop, Hẻm 18, and HCMUTE campus entrance.`;
@@ -318,7 +422,8 @@ export function AlleyViewport({
         data-lighting={scene.lightingMode}
         data-room17-lit={scene.room17Lit ? "true" : "false"}
         data-reduced-motion={reducedMotion ? "true" : "false"}
-        data-ready={atlas ? "true" : "false"}
+        data-ready={assetState === "ready" ? "true" : "false"}
+        data-asset-state={assetState}
         data-zoom={camera.zoom.toFixed(2)}
         data-world-width={String(SCENE_WIDTH)}
         data-world-height={String(SCENE_HEIGHT)}
@@ -332,7 +437,6 @@ export function AlleyViewport({
           hoveredSpotRef.current = null;
           setHoverSpotId(null);
         }}
-        onWheel={handleWheel}
         className={`pixel-canvas block h-full w-full ${
           hoverSpotId
             ? "cursor-pointer"
@@ -343,9 +447,31 @@ export function AlleyViewport({
               : "cursor-default"
         }`}
       />
-      {!atlas && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#1c2330]/80 text-xs font-mono uppercase tracking-widest text-[#f3ecdf]">
+      {assetState === "loading" && !atlas && (
+        <div
+          data-testid="asset-loading-banner"
+          className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#1c2330]/80 text-xs font-mono uppercase tracking-widest text-[#f3ecdf]"
+        >
           Loading Vietnamese Alley...
+        </div>
+      )}
+      {assetState === "error" && (
+        <div
+          role="alert"
+          data-testid="asset-error-banner"
+          className="fixed left-1/2 top-20 z-30 flex -translate-x-1/2 items-center gap-3 rounded-sm border border-[#b4462c] bg-[#2a1a17]/95 px-3.5 py-2 text-xs text-[#fbf2e4] shadow-lg"
+        >
+          <span>
+            {missingCount} sprite sheet{missingCount === 1 ? "" : "s"} failed to load.
+          </span>
+          <button
+            type="button"
+            data-testid="asset-retry-btn"
+            onClick={handleRetryAssets}
+            className="min-h-[32px] rounded-sm border border-[#e0a848] bg-[#b4462c] px-2.5 py-1 text-[11px] font-medium text-[#fbf5ea] hover:bg-[#9f3822]"
+          >
+            Retry
+          </button>
         </div>
       )}
     </div>

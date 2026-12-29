@@ -21,13 +21,46 @@ export function NoticeboardPanel({
 }: NoticeboardPanelProps) {
   const [draft, setDraft] = useState(message);
   const [savedNotice, setSavedNotice] = useState(false);
+  const dialogRef = useRef<HTMLElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const savedTimerRef = useRef<number | null>(null);
 
+  // Move focus into the dialog on open, trap Tab navigation, and restore focus on close
   useEffect(() => {
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closeBtnRef.current?.focus();
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Tab" || !dialogRef.current) return;
+      const focusable = Array.from(
+        dialogRef.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      if (e.shiftKey) {
+        if (document.activeElement === first || !dialogRef.current.contains(document.activeElement)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (document.activeElement === last || !dialogRef.current.contains(document.activeElement)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener("keydown", onKeyDown);
     return () => {
+      document.removeEventListener("keydown", onKeyDown);
       if (savedTimerRef.current !== null) {
         window.clearTimeout(savedTimerRef.current);
         savedTimerRef.current = null;
+      }
+      if (previouslyFocused && previouslyFocused.isConnected) {
+        previouslyFocused.focus();
       }
     };
   }, []);
@@ -56,7 +89,9 @@ export function NoticeboardPanel({
 
   return (
     <aside
+      ref={dialogRef}
       role="dialog"
+      aria-modal="true"
       aria-label="Neighborhood Noticeboard"
       data-testid="noticeboard-panel"
       onPointerDown={(e) => e.stopPropagation()}
@@ -68,16 +103,17 @@ export function NoticeboardPanel({
       <div className="flex items-start justify-between gap-2 border-b border-current/15 pb-2.5">
         <div>
           <span className={`font-mono text-[9px] uppercase tracking-[0.16em] ${muted}`}>
-            Bảng tin khu phố · Noticeboard
+            Bảng tin khu phố - Noticeboard
           </span>
           <h2 className="font-serif text-base font-semibold">{SITE_CONFIG.brandName}</h2>
         </div>
         <button
+          ref={closeBtnRef}
           type="button"
           onClick={onClose}
           data-testid="noticeboard-close-btn"
           aria-label="Close noticeboard"
-          className="rounded-sm border border-current/25 px-2 py-0.5 font-mono text-[10px] hover:bg-current/10"
+          className="min-h-[36px] sm:min-h-[28px] rounded-sm border border-current/25 px-2.5 py-1 font-mono text-[10px] hover:bg-current/10"
         >
           Close
         </button>
@@ -148,7 +184,7 @@ export function NoticeboardPanel({
               onResetMessage();
               setDraft(SITE_CONFIG.defaultNoticeboardMessage);
             }}
-            className="rounded-sm border border-current/25 px-2 py-1 text-[10px] font-medium hover:bg-current/10"
+            className="min-h-[36px] sm:min-h-[28px] rounded-sm border border-current/25 px-2.5 py-1 text-[10px] font-medium hover:bg-current/10"
           >
             Reset
           </button>
@@ -159,7 +195,7 @@ export function NoticeboardPanel({
             <button
               type="submit"
               data-testid="noticeboard-save-btn"
-              className={`rounded-sm border px-2.5 py-1 text-[11px] font-medium ${
+              className={`min-h-[36px] sm:min-h-[28px] rounded-sm border px-2.5 py-1 text-[11px] font-medium ${
                 isNight
                   ? "border-[#e0a848] bg-[#e0a848]/20 text-[#ffe1a0]"
                   : "border-[#9f3822] bg-[#b4462c] text-[#fbf5ea]"

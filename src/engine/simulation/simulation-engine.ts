@@ -9,7 +9,7 @@ import {
   EAST_SPAWN_X,
   INTERACTION_SLOTS,
   LEAF_ORIGINS,
-  LOWER_WALKWAY_Y,
+  OUTER_SIDEWALK_Y,
   ROAD_LANES,
   UPPER_SIDEWALK_Y,
   WEST_SPAWN_X,
@@ -34,6 +34,10 @@ export const SIMULATION_CAPS = {
   MAX_ANIMALS: 6,
   MAX_LEAVES: 6,
   MAX_DT_MS: 100,
+  FIXED_STEP_MS: 20,
+  MAX_STEPS_PER_FRAME: 5,
+  SAFE_VEHICLE_FOLLOW_GAP: 88,
+  HARD_VEHICLE_STOP_GAP: 58,
 } as const;
 
 interface InlineRng {
@@ -59,7 +63,7 @@ function makeInlineRng(stateRef: { rngState: number }): InlineRng {
 /**
  * Pure contribution-tier-to-population mapping.
  * Note: `unavailable` produces a normal neutral neighborhood (distinct from `quiet`/0).
- * Animals are intentionally NOT part of this profile — they stay alive even at zero activity.
+ * Animals are intentionally NOT part of this profile - they stay alive even at zero activity.
  */
 export function getPopulationProfile(tier: ActivityTier, hasLongStreak: boolean): PopulationProfile {
   if (tier === "quiet") {
@@ -118,7 +122,6 @@ export function getPopulationProfile(tier: ActivityTier, hasLongStreak: boolean)
       },
     };
   }
-  // high / long-streak (strictly bounded under SIMULATION_CAPS)
   return {
     targetVisitors: hasLongStreak ? 11 : 10,
     targetStudents: 3,
@@ -174,7 +177,6 @@ interface CafeSeatTarget {
   facing: "left" | "right";
 }
 
-/** Extracts available café seating coordinates directly from the tables placed in `scene` */
 function extractCafeSeatTargets(scene: AlleySceneModel): CafeSeatTarget[] {
   const targets: CafeSeatTarget[] = [];
   for (const entity of scene.entities) {
@@ -320,9 +322,15 @@ function createInitialAnimals(rng: InlineRng, envSeed: number): AnimalAgent[] {
     },
   );
 
-  // Two perched sparrows on wires/rooftops
+  // Two perched sparrows assigned strictly distinct perches
+  const usedPerches = new Set<string>();
   for (let i = 0; i < 2; i++) {
-    const perch = BIRD_PERCHES[(envSeed + i * 2) % BIRD_PERCHES.length]!;
+    let idx = (envSeed + i * 2) % BIRD_PERCHES.length;
+    while (usedPerches.has(BIRD_PERCHES[idx]!.id)) {
+      idx = (idx + 1) % BIRD_PERCHES.length;
+    }
+    const perch = BIRD_PERCHES[idx]!;
+    usedPerches.add(perch.id);
     animals.push({
       id: `animal_bird_${i + 1}`,
       species: "bird",
@@ -356,7 +364,6 @@ function createInitialTraffic(
   const traffic: TrafficAgent[] = [];
   if (profile.maxTraffic <= 0) return traffic;
 
-  // Always seed 1 peaceful passing vehicle at t=0 for active tiers so scenes feel alive immediately
   const count = profile.maxTraffic >= 3 ? 2 : 1;
   const kinds: readonly TrafficKind[] = ["motorbike_a", "motorbike_b", "delivery", "cyclist"];
   for (let i = 0; i < count; i++) {
@@ -378,14 +385,10 @@ function createInitialTraffic(
   return traffic;
 }
 
-/**
- * Deterministically initializes the living simulation state for a given AlleySceneModel.
- * Produces rich, natural initial placement at `t = 0` so frozen/reduced-motion snapshots
- * depict a believable living Vietnamese neighborhood.
- */
 export function createInitialSimulation(scene: AlleySceneModel): SimulationState {
   const state: SimulationState = {
     elapsedMs: 0,
+    accumulatorMs: 0,
     rngState: scene.seeds.populationSeed >>> 0,
     npcs: [],
     traffic: [],
@@ -431,10 +434,9 @@ export function createInitialSimulation(scene: AlleySceneModel): SimulationState
     );
   }
 
-  // 2. Initial storefront readers / shoppers / café drinkers so t=0 scenes tell stories immediately
+  // 2. Initial storefront readers / shoppers / café drinkers
   const cafeSeats = extractCafeSeatTargets(scene);
 
-  // Komorebi reader on exterior wooden bench for active & unavailable tiers
   if (scene.activityTier !== "quiet" && isSlotAvailable(state.reservedSlots, "komorebi_bench_seat")) {
     const readerId = `npc_${nextSeq()}`;
     reserveSlot(state.reservedSlots, "komorebi_bench_seat", readerId);
@@ -457,7 +459,6 @@ export function createInitialSimulation(scene: AlleySceneModel): SimulationState
     });
   }
 
-  // Initial seated coffee drinkers synced to active café tables
   const initialDrinkers =
     scene.activityTier === "quiet"
       ? 0
@@ -492,7 +493,6 @@ export function createInitialSimulation(scene: AlleySceneModel): SimulationState
     });
   }
 
-  // Bánh mì customer & grocery shopper for lively tiers
   if (
     (scene.activityTier === "medium" || scene.activityTier === "high") &&
     isSlotAvailable(state.reservedSlots, "banhmi_queue_1")
@@ -544,11 +544,11 @@ export function createInitialSimulation(scene: AlleySceneModel): SimulationState
     });
   }
 
-  // HCMUTE students walking / waiting near the open campus gate
+  // HCMUTE students walking / waiting along the sidewalk & open campus gate
   for (let i = 0; i < profile.targetStudents; i++) {
     const id = `npc_${nextSeq()}`;
     if (i === 0) {
-      const targetX = i % 2 === 0 ? 790 : 880;
+      const targetX = i % 2 === 0 ? 788 : 882;
       state.npcs.push({
         id,
         role: "student",
@@ -558,7 +558,7 @@ export function createInitialSimulation(scene: AlleySceneModel): SimulationState
         y: UPPER_SIDEWALK_Y - 12,
         facing: targetX >= 840 ? "right" : "left",
         speedPxPerSec: rng.int(22, 28),
-        path: computeSidewalkPath({ x: 840, y: UPPER_SIDEWALK_Y - 12 }, { x: targetX, y: LOWER_WALKWAY_Y }),
+        path: computeSidewalkPath({ x: 840, y: UPPER_SIDEWALK_Y - 12 }, { x: targetX, y: OUTER_SIDEWALK_Y }),
         pathIndex: 0,
         stateTimerMs: 0,
         animTimeMs: i * 250,
@@ -592,10 +592,10 @@ export function createInitialSimulation(scene: AlleySceneModel): SimulationState
         state: "walking",
         spriteId: getWalkSpriteForRole("student", i),
         x: startX,
-        y: LOWER_WALKWAY_Y,
+        y: OUTER_SIDEWALK_Y,
         facing: "right",
         speedPxPerSec: rng.int(24, 30),
-        path: computeSidewalkPath({ x: startX, y: LOWER_WALKWAY_Y }, INTERACTION_SLOTS.hcmute_gate_inside),
+        path: computeSidewalkPath({ x: startX, y: OUTER_SIDEWALK_Y }, INTERACTION_SLOTS.hcmute_gate_inside),
         pathIndex: 0,
         stateTimerMs: 0,
         animTimeMs: i * 180,
@@ -606,7 +606,7 @@ export function createInitialSimulation(scene: AlleySceneModel): SimulationState
     }
   }
 
-  // Casual strolling pedestrians (always at least 1 even at quiet tier!)
+  // Casual strolling pedestrians strictly along outer terrazzo sidewalk (OUTER_SIDEWALK_Y)
   const strollingCount = Math.max(1, scene.activityTier === "quiet" ? 1 : scene.activityTier === "high" ? 2 : 1);
   for (let i = 0; i < strollingCount; i++) {
     const id = `npc_${nextSeq()}`;
@@ -618,10 +618,10 @@ export function createInitialSimulation(scene: AlleySceneModel): SimulationState
       state: "walking",
       spriteId: getWalkSpriteForRole("pedestrian", i + (scene.seeds.dailyEnvSeed % 2)),
       x: startX,
-      y: LOWER_WALKWAY_Y,
+      y: OUTER_SIDEWALK_Y,
       facing: goEast ? "right" : "left",
       speedPxPerSec: rng.int(20, 27),
-      path: [{ x: goEast ? EAST_SPAWN_X : WEST_SPAWN_X, y: LOWER_WALKWAY_Y }],
+      path: [{ x: goEast ? EAST_SPAWN_X : WEST_SPAWN_X, y: OUTER_SIDEWALK_Y }],
       pathIndex: 0,
       stateTimerMs: 0,
       animTimeMs: i * 320,
@@ -630,13 +630,9 @@ export function createInitialSimulation(scene: AlleySceneModel): SimulationState
     });
   }
 
-  // 3. Initial peaceful traffic (strictly capped)
   state.traffic = createInitialTraffic(rng, profile, nextSeq);
-
-  // 4. Independent animals (always alive even when contribution count is 0!)
   state.animals = createInitialAnimals(rng, scene.seeds.dailyEnvSeed);
 
-  // 5. One gentle falling leaf at t=0 for subtle daytime atmosphere
   const leafOrigin = LEAF_ORIGINS[scene.seeds.dailyEnvSeed % LEAF_ORIGINS.length]!;
   state.leaves.push({
     id: `leaf_${nextSeq()}`,
@@ -672,11 +668,10 @@ function trySpawnVisitorNpc(
 
   const id = `npc_${state.nextEntitySeq++}`;
   const fromEast = rng.next() > 0.5;
-  const start: Point = { x: fromEast ? EAST_SPAWN_X : WEST_SPAWN_X, y: LOWER_WALKWAY_Y };
+  const start: Point = { x: fromEast ? EAST_SPAWN_X : WEST_SPAWN_X, y: OUTER_SIDEWALK_Y };
   const variant = rng.int(0, 3);
   const roll = rng.next();
 
-  // Try reserving a free café seat
   if (profile.activeStorefronts.cafe && roll < 0.34) {
     const seats = extractCafeSeatTargets(scene);
     for (const seat of seats) {
@@ -704,7 +699,6 @@ function trySpawnVisitorNpc(
     }
   }
 
-  // Try Komorebi bench reader
   if (profile.activeStorefronts.bookstore && roll < 0.52 && isSlotAvailable(state.reservedSlots, "komorebi_bench_seat")) {
     reserveSlot(state.reservedSlots, "komorebi_bench_seat", id);
     const slot = INTERACTION_SLOTS.komorebi_bench_seat;
@@ -728,7 +722,6 @@ function trySpawnVisitorNpc(
     return;
   }
 
-  // Try Bánh mì queue
   if (profile.activeStorefronts.banhmi && roll < 0.66) {
     for (const slotId of ["banhmi_queue_1", "banhmi_queue_2"] as const) {
       if (isSlotAvailable(state.reservedSlots, slotId)) {
@@ -756,7 +749,6 @@ function trySpawnVisitorNpc(
     }
   }
 
-  // Try grocery shopping
   if (profile.activeStorefronts.grocery && roll < 0.8) {
     for (const slotId of ["taphoa_browse_1", "taphoa_browse_2"] as const) {
       if (isSlotAvailable(state.reservedSlots, slotId)) {
@@ -784,11 +776,10 @@ function trySpawnVisitorNpc(
     }
   }
 
-  // University student entering campus gate or exiting campus gate
   if (profile.targetStudents > 0 && roll < 0.92) {
     const exiting = rng.next() > 0.5;
     if (exiting) {
-      const dest: Point = { x: rng.next() > 0.5 ? EAST_SPAWN_X : WEST_SPAWN_X, y: LOWER_WALKWAY_Y };
+      const dest: Point = { x: rng.next() > 0.5 ? EAST_SPAWN_X : WEST_SPAWN_X, y: OUTER_SIDEWALK_Y };
       state.npcs.push({
         id,
         role: "student",
@@ -827,8 +818,7 @@ function trySpawnVisitorNpc(
     return;
   }
 
-  // Default: calm strolling pedestrian across sidewalk / lower walkway
-  const end: Point = { x: fromEast ? WEST_SPAWN_X : EAST_SPAWN_X, y: LOWER_WALKWAY_Y };
+  const end: Point = { x: fromEast ? WEST_SPAWN_X : EAST_SPAWN_X, y: OUTER_SIDEWALK_Y };
   state.npcs.push({
     id,
     role: "pedestrian",
@@ -847,24 +837,61 @@ function trySpawnVisitorNpc(
   });
 }
 
-/**
- * Pure simulation tick advancing NPCs, storefront activities, road traffic,
- * independent animals, and gentle falling leaves.
- * Clamps delta time to `SIMULATION_CAPS.MAX_DT_MS` to prevent tab-suspension teleports.
- */
-export function stepSimulation(
-  state: SimulationState,
-  rawDtMs: number,
-  scene: AlleySceneModel,
-): SimulationState {
-  const dtMs = Math.max(0, Math.min(rawDtMs, SIMULATION_CAPS.MAX_DT_MS));
+function advanceTrafficLane(
+  vehicles: TrafficAgent[],
+  laneName: "west" | "east",
+  dtSec: number,
+  dtMs: number,
+): TrafficAgent[] {
+  const lane = ROAD_LANES[laneName];
+  // Sort front-to-back so each follower inspects its leader's updated speed and position
+  const sorted = [...vehicles].sort((a, b) => (lane.dir === 1 ? b.x - a.x : a.x - b.x));
+  const kept: TrafficAgent[] = [];
+  let prevX: number | null = null;
+  let prevSpeed = 0;
+
+  for (const veh of sorted) {
+    veh.animTimeMs += dtMs;
+    let effectiveSpeed = veh.speedPxPerSec;
+
+    if (prevX !== null) {
+      const gap = lane.dir === 1 ? prevX - veh.x : veh.x - prevX;
+      if (gap <= SIMULATION_CAPS.HARD_VEHICLE_STOP_GAP) {
+        effectiveSpeed = 0;
+      } else if (gap < SIMULATION_CAPS.SAFE_VEHICLE_FOLLOW_GAP) {
+        effectiveSpeed = Math.min(effectiveSpeed, prevSpeed);
+      }
+    }
+
+    veh.x += lane.dir * effectiveSpeed * dtSec;
+    if (prevX !== null) {
+      const minAllowedGap = SIMULATION_CAPS.HARD_VEHICLE_STOP_GAP;
+      if (lane.dir === 1 && prevX - veh.x < minAllowedGap) {
+        veh.x = prevX - minAllowedGap;
+      } else if (lane.dir === -1 && veh.x - prevX < minAllowedGap) {
+        veh.x = prevX + minAllowedGap;
+      }
+    }
+
+    prevX = veh.x;
+    prevSpeed = effectiveSpeed;
+
+    if (lane.dir === 1 && veh.x > lane.despawnX) continue;
+    if (lane.dir === -1 && veh.x < lane.despawnX) continue;
+    kept.push(veh);
+  }
+
+  return kept;
+}
+
+function stepFixedTick(state: SimulationState, dtMs: number, scene: AlleySceneModel): void {
   const dtSec = dtMs / 1000;
   state.elapsedMs += dtMs;
 
   const rng = makeInlineRng(state);
   const profile = getPopulationProfile(scene.activityTier, scene.hasLongStreak);
 
-  // 1. Advance NPCs
+  // 1. Advance NPCs along sidewalk-only paths
   const survivingNpcs: NpcAgent[] = [];
   for (const npc of state.npcs) {
     npc.animTimeMs += dtMs;
@@ -880,7 +907,7 @@ export function stepSimulation(
       if (!target) {
         if (npc.state === "leaving" || npc.arrivalState === "entering") {
           releaseSlot(state.reservedSlots, npc.reservedSlotId, npc.id);
-          continue; // clean despawn offscreen or inside building/campus
+          continue;
         }
         const nextState = npc.arrivalState ?? "idle";
         npc.state = nextState;
@@ -912,7 +939,6 @@ export function stepSimulation(
       continue;
     }
 
-    // Dwelling states: sitting, drinking, reading, shopping, waiting, idle
     npc.stateTimerMs -= dtMs;
     if (npc.stateTimerMs <= 0) {
       if (npc.role === "grocery_customer") {
@@ -922,7 +948,7 @@ export function stepSimulation(
       npc.reservedSlotId = null;
       const exitX = rng.next() > 0.5 ? EAST_SPAWN_X : WEST_SPAWN_X;
       npc.state = "leaving";
-      npc.path = computeSidewalkPath({ x: npc.x, y: npc.y }, { x: exitX, y: LOWER_WALKWAY_Y });
+      npc.path = computeSidewalkPath({ x: npc.x, y: npc.y }, { x: exitX, y: OUTER_SIDEWALK_Y });
       npc.pathIndex = 0;
     }
     npc.spriteId = getIdleSpriteForNpc(npc);
@@ -930,24 +956,26 @@ export function stepSimulation(
   }
   state.npcs = survivingNpcs;
 
-  // Periodic NPC spawner
   state.spawnCooldowns.npcMs -= dtMs;
   if (state.spawnCooldowns.npcMs <= 0) {
     trySpawnVisitorNpc(state, scene, profile, rng);
     state.spawnCooldowns.npcMs = rng.int(1600, 3200);
   }
 
-  // 2. Advance peaceful road traffic lanes (zero teleportation, strict headway)
-  const survivingTraffic: TrafficAgent[] = [];
-  for (const veh of state.traffic) {
-    const lane = ROAD_LANES[veh.lane];
-    veh.animTimeMs += dtMs;
-    veh.x += lane.dir * veh.speedPxPerSec * dtSec;
-    if (lane.dir === 1 && veh.x > lane.despawnX) continue;
-    if (lane.dir === -1 && veh.x < lane.despawnX) continue;
-    survivingTraffic.push(veh);
-  }
-  state.traffic = survivingTraffic;
+  // 2. Advance directional road traffic with same-lane headway & speed control
+  const east = advanceTrafficLane(
+    state.traffic.filter((v) => v.lane === "east"),
+    "east",
+    dtSec,
+    dtMs,
+  );
+  const west = advanceTrafficLane(
+    state.traffic.filter((v) => v.lane === "west"),
+    "west",
+    dtSec,
+    dtMs,
+  );
+  state.traffic = [...east, ...west];
 
   state.spawnCooldowns.trafficMs -= dtMs;
   if (state.spawnCooldowns.trafficMs <= 0 && state.traffic.length < Math.min(SIMULATION_CAPS.MAX_TRAFFIC, profile.maxTraffic)) {
@@ -971,7 +999,7 @@ export function stepSimulation(
     state.spawnCooldowns.trafficMs = rng.int(3400, 6200);
   }
 
-  // 3. Advance independent animals (cats, dog, birds)
+  // 3. Advance independent animals (cats, dog, birds with exclusive perches)
   for (const animal of state.animals) {
     animal.animTimeMs += dtMs;
     animal.stateTimerMs += dtMs;
@@ -990,8 +1018,16 @@ export function stepSimulation(
           animal.y = animal.targetY;
         }
       } else if (animal.stateTimerMs >= animal.stateDurationMs) {
-        const nextPerch = rng.pick(BIRD_PERCHES);
-        if (nextPerch.id !== animal.baseSpotId) {
+        const occupied = new Set(
+          state.animals
+            .filter((other) => other.species === "bird" && other.id !== animal.id)
+            .map((other) => other.baseSpotId),
+        );
+        const freePerches = BIRD_PERCHES.filter(
+          (perch) => perch.id !== animal.baseSpotId && !occupied.has(perch.id),
+        );
+        if (freePerches.length > 0) {
+          const nextPerch = rng.pick(freePerches);
           animal.baseSpotId = nextPerch.id;
           animal.startX = animal.x;
           animal.startY = animal.y;
@@ -1041,7 +1077,6 @@ export function stepSimulation(
         }
       }
     } else {
-      // dog (`chó vàng`)
       if (animal.state === "walking") {
         const dx = animal.targetX - animal.x;
         const speed = 14 * dtSec;
@@ -1105,6 +1140,30 @@ export function stepSimulation(
     });
     state.spawnCooldowns.leafMs = rng.int(1600, 3200);
   }
+}
+
+/**
+ * Bounded fixed-timestep simulation advance (FIXED_STEP_MS = 20ms, max 5 steps/call).
+ * Ensures identical deterministic outcomes across differing rendering refresh rates
+ * and prevents excessive catch-up after browser tab inactivity.
+ */
+export function stepSimulation(
+  state: SimulationState,
+  rawDtMs: number,
+  scene: AlleySceneModel,
+): SimulationState {
+  const clampedDt = Math.max(0, Math.min(rawDtMs, SIMULATION_CAPS.MAX_DT_MS));
+  state.accumulatorMs += clampedDt;
+
+  let steps = 0;
+  while (
+    state.accumulatorMs >= SIMULATION_CAPS.FIXED_STEP_MS &&
+    steps < SIMULATION_CAPS.MAX_STEPS_PER_FRAME
+  ) {
+    stepFixedTick(state, SIMULATION_CAPS.FIXED_STEP_MS, scene);
+    state.accumulatorMs -= SIMULATION_CAPS.FIXED_STEP_MS;
+    steps++;
+  }
 
   return state;
 }
@@ -1117,8 +1176,8 @@ function frameFor(spriteId: SpriteId, animTimeMs: number): number {
 
 /**
  * Projects live SimulationState actors into render-ready SceneEntity objects.
- * Ground actors & road vehicles use `ySorted` pass so depth occlusion matches tables,
- * trees, and props seamlessly; birds & falling leaves render in `overhead`.
+ * Stationary NPCs (`waiting`, `shopping`, `idle`) using a 4-frame walk sprite
+ * lock frame 0 so they never animate as if walking in place.
  */
 export function projectSimulationEntities(state: SimulationState): SceneEntity[] {
   const out: SceneEntity[] = [];
@@ -1126,6 +1185,12 @@ export function projectSimulationEntities(state: SimulationState): SceneEntity[]
   for (const npc of state.npcs) {
     if (npc.hiddenInside) continue;
     if (npc.x < -36 || npc.x > 996) continue;
+    const isStationary =
+      npc.state === "waiting" || npc.state === "shopping" || npc.state === "idle";
+    const isWalkSprite = npc.spriteId.endsWith("_walk");
+    const staticFrame =
+      isStationary && isWalkSprite ? 0 : frameFor(npc.spriteId, npc.animTimeMs);
+
     out.push({
       id: npc.id,
       spriteId: npc.spriteId,
@@ -1136,7 +1201,7 @@ export function projectSimulationEntities(state: SimulationState): SceneEntity[]
       sortY: Math.round(npc.y),
       layerOrder: 1,
       flipX: npc.facing === "left",
-      staticFrame: frameFor(npc.spriteId, npc.animTimeMs),
+      staticFrame,
     });
   }
 

@@ -78,7 +78,7 @@ export function TopHud({
             }`}
           >
             <span className="font-semibold tracking-wide">{SITE_CONFIG.brandName}</span>
-            <span className="mx-1.5 opacity-50">·</span>
+            <span className="mx-1.5 opacity-50">-</span>
             <span className="opacity-85">Crafted by </span>
             <a
               href={SITE_CONFIG.creatorGithubUrl}
@@ -110,7 +110,7 @@ export function TopHud({
               aria-pressed={lightingMode === "day"}
               data-testid="lighting-btn-day"
               onClick={() => onSelectLighting("day")}
-              className={`px-2 py-1 text-[11px] font-medium transition-colors ${
+              className={`min-h-[36px] sm:min-h-[28px] px-2.5 py-1 text-[11px] font-medium transition-colors ${
                 lightingMode === "day"
                   ? "bg-[#c58f32] text-[#241b15]"
                   : isNight
@@ -125,7 +125,7 @@ export function TopHud({
               aria-pressed={lightingMode === "night"}
               data-testid="lighting-btn-night"
               onClick={() => onSelectLighting("night")}
-              className={`px-2 py-1 text-[11px] font-medium transition-colors ${
+              className={`min-h-[36px] sm:min-h-[28px] px-2.5 py-1 text-[11px] font-medium transition-colors ${
                 lightingMode === "night"
                   ? "bg-[#314873] text-[#f5ecd9]"
                   : "text-[#45352a] hover:bg-[#e6d6bc]"
@@ -141,7 +141,7 @@ export function TopHud({
             aria-expanded={noticeboardOpen}
             onClick={onToggleNoticeboard}
             title="Open neighborhood noticeboard"
-            className={`rounded-sm border px-2 py-1 text-[11px] font-medium transition-colors ${
+            className={`min-h-[36px] sm:min-h-[28px] rounded-sm border px-2.5 py-1 text-[11px] font-medium transition-colors ${
               noticeboardOpen ? btnActive : btnIdle
             }`}
           >
@@ -153,7 +153,7 @@ export function TopHud({
             data-testid="focus-mode-btn"
             onClick={onEnterFocusMode}
             title="Hide interface controls (F)"
-            className={`rounded-sm border px-2 py-1 text-[11px] font-medium transition-colors ${btnIdle}`}
+            className={`min-h-[36px] sm:min-h-[28px] rounded-sm border px-2.5 py-1 text-[11px] font-medium transition-colors ${btnIdle}`}
           >
             Focus
           </button>
@@ -164,7 +164,7 @@ export function TopHud({
             aria-pressed={isFullscreen}
             onClick={onToggleFullscreen}
             title="Toggle browser fullscreen"
-            className={`rounded-sm border px-2 py-1 text-[11px] font-medium transition-colors ${btnIdle}`}
+            className={`min-h-[36px] sm:min-h-[28px] rounded-sm border px-2.5 py-1 text-[11px] font-medium transition-colors ${btnIdle}`}
           >
             {isFullscreen ? "Exit FS" : "Fullscreen"}
           </button>
@@ -175,7 +175,7 @@ export function TopHud({
             aria-expanded={infoOpen}
             onClick={onToggleInfo}
             title="About & Settings"
-            className={`rounded-sm border px-2 py-1 text-[11px] font-medium transition-colors ${
+            className={`min-h-[36px] sm:min-h-[28px] rounded-sm border px-2.5 py-1 text-[11px] font-medium transition-colors ${
               infoOpen ? btnActive : btnIdle
             }`}
           >

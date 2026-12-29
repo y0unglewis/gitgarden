@@ -5,6 +5,8 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
+  workers: 2,
+  timeout: 45_000,
   reporter: "list",
   use: {
     baseURL: "http://127.0.0.1:3000",
@@ -13,8 +15,11 @@ export default defineConfig({
   },
   expect: {
     toHaveScreenshot: {
-      maxDiffPixelRatio: 0.01,
+      maxDiffPixelRatio: 0.002,
       animations: "disabled",
+    },
+    toMatchSnapshot: {
+      maxDiffPixelRatio: 0.002,
     },
   },
   projects: [
@@ -24,9 +29,9 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "corepack pnpm run start --hostname 127.0.0.1 --port 3000",
+    command: "node scripts/serve-static.mjs",
     url: "http://127.0.0.1:3000",
     reuseExistingServer: !process.env.CI,
-    timeout: 60_000,
+    timeout: 30_000,
   },
 });

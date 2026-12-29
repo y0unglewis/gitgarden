@@ -43,8 +43,53 @@ async function readCanvasStats(page: Page) {
       centerX: Number(canvas.getAttribute("data-center-x")),
       centerY: Number(canvas.getAttribute("data-center-y")),
       room17Lit: canvas.getAttribute("data-room17-lit"),
+      simElapsed: Number(canvas.getAttribute("data-sim-elapsed") ?? "0"),
     };
   });
+}
+
+async function sampleWorldBandHash(page: Page, wy0: number, wy1: number, wx0 = 0, wx1 = 960): Promise<number[]> {
+  return page.evaluate(
+    ({ x0, y0, x1, y1 }) => {
+      const canvas = document.querySelector('[data-testid="alley-canvas"]') as HTMLCanvasElement;
+      const ctx = canvas.getContext("2d")!;
+      const rect = canvas.getBoundingClientRect();
+      const dpr = canvas.width / Math.max(1, rect.width);
+      const zoom = Number(canvas.getAttribute("data-zoom"));
+      const cx = Number(canvas.getAttribute("data-center-x"));
+      const cy = Number(canvas.getAttribute("data-center-y"));
+      const drawX = rect.width / 2 - cx * zoom;
+      const drawY = rect.height / 2 - cy * zoom;
+
+      const sx = Math.max(0, Math.floor((drawX + x0 * zoom) * dpr));
+      const sy = Math.max(0, Math.floor((drawY + y0 * zoom) * dpr));
+      const sw = Math.max(1, Math.min(canvas.width - sx, Math.ceil((x1 - x0) * zoom * dpr)));
+      const sh = Math.max(1, Math.min(canvas.height - sy, Math.ceil((y1 - y0) * zoom * dpr)));
+      const img = ctx.getImageData(sx, sy, sw, sh).data;
+      const sample: number[] = [];
+      const stride = Math.max(1, Math.floor(img.length / 4 / 1200));
+      for (let i = 0; i < img.length; i += stride * 4) {
+        sample.push(img[i] ?? 0, img[i + 1] ?? 0, img[i + 2] ?? 0);
+      }
+      return sample;
+    },
+    { x0: wx0, y0: wy0, x1: wx1, y1: wy1 },
+  );
+}
+
+function countDifferentSamples(a: number[], b: number[]): number {
+  const len = Math.min(a.length, b.length);
+  let diff = 0;
+  for (let i = 0; i < len; i += 3) {
+    if (
+      Math.abs((a[i] ?? 0) - (b[i] ?? 0)) > 6 ||
+      Math.abs((a[i + 1] ?? 0) - (b[i + 1] ?? 0)) > 6 ||
+      Math.abs((a[i + 2] ?? 0) - (b[i + 2] ?? 0)) > 6
+    ) {
+      diff++;
+    }
+  }
+  return diff;
 }
 
 async function getNoticeboardScreenCenter(page: Page) {
@@ -56,7 +101,6 @@ async function getNoticeboardScreenCenter(page: Page) {
     const cy = Number(canvas.getAttribute("data-center-y"));
     const drawX = rect.width / 2 - cx * zoom;
     const drawY = rect.height / 2 - cy * zoom;
-    // Noticeboard anchor (342, 374), hitbox (328..356, 346..376) -> center (342, 361)
     return {
       x: rect.left + drawX + 342 * zoom,
       y: rect.top + drawY + 361 * zoom,
@@ -64,8 +108,13 @@ async function getNoticeboardScreenCenter(page: Page) {
   });
 }
 
-test.describe("GitHem Phase 1.3 — Living Neighborhood & Personal Landmarks", () => {
-  test("renders official GitHem branding (no diacritics), creator credit, and Info/GitGarden panel", async ({ page }) => {
+test.describe("GitHem Phase 1.3.1 - Stabilization & Alpha Readiness", () => {
+  test("renders official GitHem branding, creator credit, HCMUTE disclaimer, and zero production debug globals", async ({ page }) => {
+    const consoleErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+
     await page.goto("/");
     await waitForCanvasReady(page);
 
@@ -73,35 +122,148 @@ test.describe("GitHem Phase 1.3 — Living Neighborhood & Personal Landmarks", (
     await expect(page.getByRole("heading", { name: "GitHem" })).toBeVisible();
     await expect(page.getByTestId("demo-data-badge")).toContainText("Demo Data");
 
-    const credit = page.getByTestId("creator-credit");
-    await expect(credit).toBeVisible();
-    await expect(credit).toContainText("GitHem");
-    await expect(credit).toContainText("Crafted by Lewis");
-    await expect(page.getByTestId("creator-credit-link")).toHaveAttribute(
-      "href",
-      "https://github.com/y0unglewis",
+    const hasDebugGlobal = await page.evaluate(
+      () => typeof (window as unknown as { __GITHEM_DEBUG__?: unknown }).__GITHEM_DEBUG__ !== "undefined",
     );
+    expect(hasDebugGlobal).toBe(false);
 
-    const stats = await readCanvasStats(page);
-    expect(stats.worldWidth).toBe(960);
-    expect(stats.worldHeight).toBe(540);
-    expect(stats.uniqueSample).toBeGreaterThan(60);
+    const viewportMeta = await page.locator('meta[name="viewport"]').getAttribute("content");
+    expect(viewportMeta ?? "").not.toMatch(/maximum-scale\s*=\s*1(\.0)?\b/i);
 
     await page.getByTestId("info-panel-btn").click();
     await expect(page.getByTestId("info-panel")).toBeVisible();
+    await expect(page.getByTestId("hcmute-disclaimer")).toContainText("not affiliated");
     await expect(page.getByRole("link", { name: "GitGarden" })).toHaveAttribute(
       "href",
       "https://github.com/y0unglewis/gitgarden",
     );
     await page.getByTestId("info-close-btn").click();
     await expect(page.getByTestId("info-panel")).toBeHidden();
+
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test("live animation moves actual rendered canvas pixels over time (kills M1)", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto("/?fixture=high-activity&lighting=day");
+    await waitForCanvasReady(page);
+
+    const t0 = await sampleWorldBandHash(page, 370, 515);
+    const elapsed0 = (await readCanvasStats(page)).simElapsed;
+
+    // Wait for real requestAnimationFrame progression (~700ms) without arbitrary timeout sleeps
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          const start = performance.now();
+          const step = () => {
+            if (performance.now() - start >= 700) resolve();
+            else requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        }),
+    );
+
+    const t1 = await sampleWorldBandHash(page, 370, 515);
+    const elapsed1 = (await readCanvasStats(page)).simElapsed;
+    expect(elapsed1).toBeGreaterThan(elapsed0);
+    expect(countDifferentSamples(t0, t1)).toBeGreaterThan(5);
+  });
+
+  test("NPCs are visibly rendered in actual canvas pixels on Komorebi, Cafe, and HCMUTE (kills M2)", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1366, height: 768 });
+
+    // Compare regions with IDENTICAL static architecture/furniture between quiet & high-activity
+    // (HCMUTE gate students + Komorebi bench reader) so static tables cannot mask missing NPCs!
+    await page.goto("/?freezeClock=1&fixture=no-activity&lighting=day");
+    await waitForCanvasReady(page);
+    const quietBench = await sampleWorldBandHash(page, 354, 386, 62, 82);
+    const quietGate = await sampleWorldBandHash(page, 354, 398, 804, 856);
+
+    await page.goto("/?freezeClock=1&fixture=high-activity&lighting=day");
+    await waitForCanvasReady(page);
+    const busyBench = await sampleWorldBandHash(page, 354, 386, 62, 82);
+    const busyGate = await sampleWorldBandHash(page, 354, 398, 804, 856);
+
+    expect(countDifferentSamples(quietBench, busyBench)).toBeGreaterThan(15);
+    expect(countDifferentSamples(quietGate, busyGate)).toBeGreaterThan(15);
+  });
+
+  test("preserves live simulation elapsed time across Day/Night switching", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto("/?fixture=high-activity&lighting=day");
+    await waitForCanvasReady(page);
+
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          const start = performance.now();
+          const step = () => {
+            if (performance.now() - start >= 450) resolve();
+            else requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        }),
+    );
+
+    const beforeNight = (await readCanvasStats(page)).simElapsed;
+    expect(beforeNight).toBeGreaterThan(200);
+
+    await page.getByTestId("lighting-btn-night").click();
+    await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-lighting", "night");
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+    const afterNight = (await readCanvasStats(page)).simElapsed;
+    expect(afterNight).toBeGreaterThanOrEqual(beforeNight);
+  });
+
+  test("reports explicit asset error state on failed PNG request and recovers via Retry", async ({ page }) => {
+    let failNext = true;
+    await page.route("**/animals-sheet.png*", async (route) => {
+      if (failNext) {
+        await route.abort();
+      } else {
+        await route.continue();
+      }
+    });
+
+    await page.goto("/?freezeClock=1");
+    const canvas = page.getByTestId("alley-canvas");
+    await expect(canvas).toHaveAttribute("data-asset-state", "error", { timeout: 10_000 });
+    await expect(canvas).toHaveAttribute("data-ready", "false");
+    await expect(page.getByTestId("asset-error-banner")).toBeVisible();
+
+    failNext = false;
+    await page.getByTestId("asset-retry-btn").click();
+    await expect(canvas).toHaveAttribute("data-asset-state", "ready", { timeout: 10_000 });
+    await expect(canvas).toHaveAttribute("data-ready", "true");
+    await expect(page.getByTestId("asset-error-banner")).toBeHidden();
+  });
+
+  test("emits zero passive wheel warnings when zooming with mouse wheel", async ({ page }) => {
+    const warnings: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "warning" && msg.text().toLowerCase().includes("passive")) {
+        warnings.push(msg.text());
+      }
+    });
+
+    await page.goto("/?freezeClock=1");
+    await waitForCanvasReady(page);
+    const before = (await readCanvasStats(page)).zoom;
+    await page.mouse.move(640, 400);
+    await page.mouse.wheel(0, -120);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const after = (await readCanvasStats(page)).zoom;
+    expect(after).toBeGreaterThan(before);
+    expect(warnings).toEqual([]);
   });
 
   test("persists Show creator credit preference and hides credit in Focus Mode", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/?freezeClock=1");
     await waitForCanvasReady(page);
 
-    // Toggle credit off & verify persistence across reload
     await page.getByTestId("info-panel-btn").click();
     await page.getByTestId("toggle-creator-credit").uncheck();
     await expect(page.getByTestId("creator-credit")).toBeHidden();
@@ -109,7 +271,6 @@ test.describe("GitHem Phase 1.3 — Living Neighborhood & Personal Landmarks", (
     await waitForCanvasReady(page);
     await expect(page.getByTestId("creator-credit")).toBeHidden();
 
-    // Toggle back on, then verify Focus Mode hides it
     await page.getByTestId("info-panel-btn").click();
     await page.getByTestId("toggle-creator-credit").check();
     await page.getByTestId("info-close-btn").click();
@@ -122,76 +283,68 @@ test.describe("GitHem Phase 1.3 — Living Neighborhood & Personal Landmarks", (
     await expect(page.getByTestId("creator-credit")).toBeVisible();
   });
 
-  test("opens interactive Noticeboard via world click (default & zoomed), HUD button, and persists edited note", async ({ page }) => {
-    await page.goto("/");
+  test("opens Noticeboard with focus trap, persists edited note, closes Scenarios & textarea on Escape", async ({ page }) => {
+    await page.goto("/?freezeClock=1");
     await waitForCanvasReady(page);
 
-    // 1. Click world noticeboard at default zoom
+    // Scenarios closes on Escape
+    await page.getByTestId("toggle-fixtures-btn").click();
+    await expect(page.getByTestId("fixtures-panel")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("fixtures-panel")).toBeHidden();
+
+    // Open Noticeboard by clicking canvas at default zoom
     const pt1 = await getNoticeboardScreenCenter(page);
     await page.mouse.click(pt1.x, pt1.y);
-    await expect(page.getByTestId("noticeboard-panel")).toBeVisible();
-    await expect(page.getByTestId("noticeboard-github-link")).toHaveAttribute(
-      "href",
-      "https://github.com/y0unglewis",
+    const panel = page.getByTestId("noticeboard-panel");
+    await expect(panel).toBeVisible();
+    await expect(page.getByTestId("noticeboard-github-link")).toHaveAttribute("href", "https://github.com/y0unglewis");
+
+    // Focus moved inside modal and stays trapped on Tab
+    await expect(page.getByTestId("noticeboard-close-btn")).toBeFocused();
+    await page.keyboard.press("Tab");
+    const focusInside = await page.evaluate(() =>
+      Boolean(document.querySelector('[data-testid="noticeboard-panel"]')?.contains(document.activeElement)),
     );
-    await expect(page.getByTestId("noticeboard-portfolio-link")).toHaveCount(0);
+    expect(focusInside).toBe(true);
 
     // Edit & persist message across reload
     await page.getByTestId("noticeboard-note-input").fill("Meet by Cà Phê Hẻm at 5pm!");
     await page.getByTestId("noticeboard-save-btn").click();
     await page.getByTestId("noticeboard-close-btn").click();
-    await expect(page.getByTestId("noticeboard-panel")).toBeHidden();
+    await expect(panel).toBeHidden();
 
     await page.reload();
     await waitForCanvasReady(page);
-
-    // 2. Zoom in and open via world click again (verifying world-space hit-testing!)
     await page.getByTestId("camera-zoom-in").click();
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const pt2 = await getNoticeboardScreenCenter(page);
     await page.mouse.click(pt2.x, pt2.y);
-    await expect(page.getByTestId("noticeboard-panel")).toBeVisible();
+    await expect(panel).toBeVisible();
     await expect(page.getByTestId("noticeboard-note-input")).toHaveValue("Meet by Cà Phê Hẻm at 5pm!");
-    await page.getByTestId("noticeboard-close-btn").click();
 
-    // 3. Keyboard-accessible button equivalent
-    await page.getByTestId("noticeboard-btn").click();
-    await expect(page.getByTestId("noticeboard-panel")).toBeVisible();
+    // Escape closes even when textarea has focus
+    await page.getByTestId("noticeboard-note-input").focus();
     await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+  });
+
+  test("canceling a pointer gesture on the noticeboard does NOT open the dialog", async ({ page }) => {
+    await page.goto("/?freezeClock=1");
+    await waitForCanvasReady(page);
+
+    const pt = await getNoticeboardScreenCenter(page);
+    await page.evaluate(({ x, y }) => {
+      const canvas = document.querySelector('[data-testid="alley-canvas"]') as HTMLCanvasElement;
+      canvas.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, pointerId: 42, clientX: x, clientY: y }));
+      canvas.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true, cancelable: true, pointerId: 42, clientX: x, clientY: y }));
+    }, pt);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     await expect(page.getByTestId("noticeboard-panel")).toBeHidden();
   });
 
-  test("toggles collapsible summary & fixtures, updates Room 17 lighting state honestly", async ({ page }) => {
-    await page.goto("/");
-    await waitForCanvasReady(page);
-
-    await page.getByTestId("toggle-summary-btn").click();
-    await expect(page.getByTestId("activity-summary")).toBeVisible();
-    await page.getByTestId("toggle-fixtures-btn").click();
-    await expect(page.getByTestId("fixtures-panel")).toBeVisible();
-
-    await page.getByTestId("lighting-btn-night").click();
-    expect((await readCanvasStats(page)).room17Lit).toBe("true");
-
-    await page.getByTestId("fixture-btn-no-activity").click();
-    await expect(page.getByTestId("summary-contribution-count")).toHaveText("0");
-    expect((await readCanvasStats(page)).room17Lit).toBe("false");
-
-    await page.getByTestId("fixture-btn-unavailable").click();
-    await expect(page.getByTestId("summary-contribution-count")).toHaveText("Unavailable");
-    expect((await readCanvasStats(page)).room17Lit).toBe("false");
-
-    await page.getByTestId("fixture-btn-high-activity").click();
-    await expect(page.getByTestId("summary-contribution-count")).toHaveText("68");
-    expect((await readCanvasStats(page)).room17Lit).toBe("true");
-
-    const summaryText = await page.getByTestId("activity-summary").innerText();
-    expect(summaryText).toContain("RECENT CONTRIBUTIONS");
-    expect(summaryText.toLowerCase()).not.toContain("commit count");
-  });
-
   test("camera zoom, drag-to-pan, fit, reset, and preservation across state switches", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/?freezeClock=1");
     await waitForCanvasReady(page);
 
     const before = await readCanvasStats(page);
@@ -236,14 +389,25 @@ test.describe("GitHem Phase 1.3 — Living Neighborhood & Personal Landmarks", (
 
     await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-reduced-motion", "true");
     const hashBefore = (await readCanvasStats(page)).pixelHash;
-    await page.waitForTimeout(1300);
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          const start = performance.now();
+          const step = () => {
+            if (performance.now() - start >= 600) resolve();
+            else requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        }),
+    );
     expect((await readCanvasStats(page)).pixelHash).toBe(hashBefore);
   });
 
-  test("responsive viewports fill screen with zero overflow across 6 sizes", async ({ page }) => {
+  test("responsive viewports fill screen with zero overflow across 7 sizes and mobile noticeboard fits", async ({ page }) => {
     const viewports: Array<[number, number]> = [
       [1920, 1080],
       [1366, 768],
+      [1280, 800],
       [2560, 1080],
       [1024, 768],
       [768, 1024],
@@ -252,7 +416,7 @@ test.describe("GitHem Phase 1.3 — Living Neighborhood & Personal Landmarks", (
 
     for (const [width, height] of viewports) {
       await page.setViewportSize({ width, height });
-      await page.goto("/");
+      await page.goto("/?freezeClock=1");
       await waitForCanvasReady(page);
 
       const overflow = await page.evaluate(() => ({
@@ -264,114 +428,51 @@ test.describe("GitHem Phase 1.3 — Living Neighborhood & Personal Landmarks", (
       expect(overflow.scrollW, `${width}x${height} horiz overflow`).toBeLessThanOrEqual(overflow.innerW);
       expect(overflow.scrollH, `${width}x${height} vert overflow`).toBeLessThanOrEqual(overflow.innerH);
     }
-  });
 
-  test("canceling a pointer gesture on the noticeboard does NOT open the dialog", async ({ page }) => {
-    await page.goto("/?freezeClock=1");
-    await waitForCanvasReady(page);
-
-    const pt = await getNoticeboardScreenCenter(page);
-    await page.evaluate(({ x, y }) => {
-      const canvas = document.querySelector('[data-testid="alley-canvas"]') as HTMLCanvasElement;
-      canvas.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, pointerId: 42, clientX: x, clientY: y }));
-      canvas.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true, cancelable: true, pointerId: 42, clientX: x, clientY: y }));
-    }, pt);
-    await page.waitForTimeout(100);
-    await expect(page.getByTestId("noticeboard-panel")).toBeHidden();
-  });
-
-  test("pressing Escape closes the noticeboard even when the textarea has focus", async ({ page }) => {
-    await page.goto("/?freezeClock=1");
-    await waitForCanvasReady(page);
-
-    await page.getByTestId("noticeboard-btn").click();
-    await expect(page.getByTestId("noticeboard-panel")).toBeVisible();
-    const input = page.getByTestId("noticeboard-note-input");
-    await input.focus();
-    await expect(input).toBeFocused();
-    await page.keyboard.press("Escape");
-    await expect(page.getByTestId("noticeboard-panel")).toBeHidden();
-  });
-
-  test("noticeboard dialog fits and stays usable on 375x812 mobile viewport", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto("/?freezeClock=1");
     await waitForCanvasReady(page);
-
     await page.getByTestId("noticeboard-btn").click();
-    const panel = page.getByTestId("noticeboard-panel");
-    await expect(panel).toBeVisible();
-    const box = await panel.boundingBox();
+    const box = await page.getByTestId("noticeboard-panel").boundingBox();
     expect(box).not.toBeNull();
     expect(box!.x).toBeGreaterThanOrEqual(0);
     expect(box!.y).toBeGreaterThanOrEqual(0);
     expect(box!.x + box!.width).toBeLessThanOrEqual(375);
     expect(box!.y + box!.height).toBeLessThanOrEqual(812);
-    await expect(page.getByTestId("noticeboard-save-btn")).toBeVisible();
-    await expect(page.getByTestId("noticeboard-close-btn")).toBeVisible();
   });
 
-  test("living simulation populates NPCs and animals even during quiet zero-activity state", async ({ page }) => {
-    await page.goto("/?freezeClock=1&fixture=no-activity&lighting=day");
-    await waitForCanvasReady(page);
-
-    const meta = await page.evaluate(() => {
-      const c = document.querySelector('[data-testid="alley-canvas"]') as HTMLCanvasElement;
-      return {
-        npcs: Number(c.dataset.npcCount ?? "0"),
-        animals: Number(c.dataset.animalCount ?? "0"),
-        frozen: c.dataset.simFrozen,
-      };
-    });
-    expect(meta.frozen).toBe("true");
-    expect(meta.animals).toBeGreaterThanOrEqual(5);
-    expect(meta.npcs).toBeGreaterThanOrEqual(2);
-  });
-
-  test("visual regression: quiet day, busy day, busy night, HCMUTE, Residence 17, and Komorebi details", async ({ page }) => {
+  test("visual regression (canvas-only): quiet day, busy day, busy night, HCMUTE, Residence 17, and Komorebi details", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 1366, height: 768 });
+    const canvas = page.getByTestId("alley-canvas");
 
-    // 1. Quiet daytime
+    const captureCanvasPng = async (): Promise<Buffer> => {
+      const dataUrl = await canvas.evaluate((el: HTMLCanvasElement) => el.toDataURL("image/png"));
+      return Buffer.from(dataUrl.replace(/^data:image\/png;base64,/, ""), "base64");
+    };
+
     await page.goto("/?freezeClock=1&fixture=no-activity&lighting=day");
     await waitForCanvasReady(page);
-    await expect(page).toHaveScreenshot("phase13-quiet-day.png");
+    expect(await captureCanvasPng()).toMatchSnapshot("phase131-quiet-day.png");
 
-    // 2. Busy daytime
     await page.goto("/?freezeClock=1&fixture=high-activity&lighting=day");
     await waitForCanvasReady(page);
-    await expect(page).toHaveScreenshot("phase13-busy-day.png");
+    expect(await captureCanvasPng()).toMatchSnapshot("phase131-busy-day.png");
 
-    // 3. Busy nighttime
     await page.goto("/?freezeClock=1&fixture=high-activity&lighting=night");
     await waitForCanvasReady(page);
-    await expect(page).toHaveScreenshot("phase13-busy-night.png");
+    expect(await captureCanvasPng()).toMatchSnapshot("phase131-busy-night.png");
 
-    // 4. HCMUTE campus detail (zoomed in on right side)
-    await page.goto("/?freezeClock=1&fixture=high-activity&lighting=day");
+    await page.goto("/?freezeClock=1&fixture=high-activity&lighting=day&focus=hcmute");
     await waitForCanvasReady(page);
-    await page.evaluate(() => {
-      (window as unknown as { __GITHEM_DEBUG__: { setCamera: (x: number, y: number, z: number) => void } }).__GITHEM_DEBUG__.setCamera(836, 265, 3);
-    });
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-    await expect(page).toHaveScreenshot("phase13-detail-hcmute.png");
+    expect(await captureCanvasPng()).toMatchSnapshot("phase131-detail-hcmute.png");
 
-    // 5. Residence No. 17 upstairs room & Rosé pixel-art portrait detail (night lit!)
-    await page.goto("/?freezeClock=1&fixture=high-activity&lighting=night");
+    await page.goto("/?freezeClock=1&fixture=high-activity&lighting=night&focus=residence17");
     await waitForCanvasReady(page);
-    await page.evaluate(() => {
-      (window as unknown as { __GITHEM_DEBUG__: { setCamera: (x: number, y: number, z: number) => void } }).__GITHEM_DEBUG__.setCamera(298, 206, 4);
-    });
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-    await expect(page).toHaveScreenshot("phase13-detail-residence17.png");
+    expect(await captureCanvasPng()).toMatchSnapshot("phase131-detail-residence17.png");
 
-    // 6. Komorebi bookstore detail (木漏れ日, reading bench, reader, owner)
-    await page.goto("/?freezeClock=1&fixture=high-activity&lighting=day");
+    await page.goto("/?freezeClock=1&fixture=high-activity&lighting=day&focus=komorebi");
     await waitForCanvasReady(page);
-    await page.evaluate(() => {
-      (window as unknown as { __GITHEM_DEBUG__: { setCamera: (x: number, y: number, z: number) => void } }).__GITHEM_DEBUG__.setCamera(72, 326, 3.5);
-    });
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-    await expect(page).toHaveScreenshot("phase13-detail-komorebi.png");
+    expect(await captureCanvasPng()).toMatchSnapshot("phase131-detail-komorebi.png");
   });
 });

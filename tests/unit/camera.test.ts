@@ -24,6 +24,17 @@ describe("Independent camera system", () => {
     expect(rect.height).toBe(1080);
   });
 
+  it("keeps all 7 landmarks unclipped on 1280x800 and fills portrait tablet 768x1024 without vertical gaps", () => {
+    const desktop = createDefaultCamera(1280, 800, SCENE_WIDTH, SCENE_HEIGHT);
+    const deskRect = computeDrawRect(desktop, 1280, 800, SCENE_WIDTH, SCENE_HEIGHT);
+    expect(deskRect.x).toBeGreaterThanOrEqual(0);
+    expect(deskRect.x + deskRect.width).toBeLessThanOrEqual(1280);
+
+    const tablet = createDefaultCamera(768, 1024, SCENE_WIDTH, SCENE_HEIGHT);
+    const tabRect = computeDrawRect(tablet, 768, 1024, SCENE_WIDTH, SCENE_HEIGHT);
+    expect(tabRect.height).toBeGreaterThanOrEqual(1024);
+  });
+
   it("preserves aspect ratio with zero distortion on ultrawide and portrait displays", () => {
     const viewports: Array<[number, number]> = [
       [1920, 1080],

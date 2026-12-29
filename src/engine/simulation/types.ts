@@ -107,6 +107,7 @@ export interface LeafParticle {
 
 export interface SimulationState {
   elapsedMs: number;
+  accumulatorMs: number;
   rngState: number;
   npcs: NpcAgent[];
   traffic: TrafficAgent[];

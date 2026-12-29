@@ -227,6 +227,34 @@ function drawRosePortrait(buf: PixelBuffer, px: number, py: number, lit: boolean
   buf.rect(ix + 11, iy + 7, 1, 3, PAL.roseSkinBase);
 }
 
+/**
+ * Neutral public-build art poster fallback (14 x 17 gold-framed print).
+ * Minimalist warm sunset, distant roofline, and crescent moon - zero real-person likeness.
+ * Used by default when GITHEM_INCLUDE_PERSONAL_PORTRAIT !== "1".
+ */
+function drawNeutralArtPoster(buf: PixelBuffer, px: number, py: number, lit: boolean): void {
+  buf.rect(px, py, 14, 17, PAL.goldShade);
+  buf.outlineRect(px, py, 14, 17, lit ? PAL.goldText : "#a8833e");
+
+  const ix = px + 1;
+  const iy = py + 1;
+  // Warm twilight sky gradient
+  buf.rect(ix, iy, 12, 5, lit ? "#384666" : "#28324a");
+  buf.rect(ix, iy + 5, 12, 4, lit ? "#8c5c4a" : "#6b473a");
+  buf.rect(ix, iy + 9, 12, 3, lit ? "#d99259" : "#a86e42");
+  buf.rect(ix, iy + 12, 12, 3, lit ? "#f2c679" : "#c79958");
+
+  // Crescent moon & tiny star
+  buf.ellipse(ix + 8, iy + 3, 2, 2, PAL.warmCore);
+  buf.ellipse(ix + 9, iy + 3, 1, 1, lit ? "#384666" : "#28324a");
+  buf.set(ix + 3, iy + 3, PAL.warmCore);
+
+  // Subtle hill / rooftop silhouette
+  buf.rect(ix, iy + 12, 5, 3, "#2b2430");
+  buf.rect(ix + 3, iy + 11, 2, 1, "#2b2430");
+  buf.rect(ix + 7, iy + 13, 5, 2, "#3d2f38");
+}
+
 function drawResidence17Room(buf: PixelBuffer, ox: number, oy: number, lit: boolean): void {
   const wallBg = lit ? PAL.roomLitWall : PAL.roomDarkWall;
   const backShadow = lit ? "#574637" : PAL.roomDarkBg;
@@ -287,8 +315,12 @@ function drawResidence17Room(buf: PixelBuffer, ox: number, oy: number, lit: bool
   buf.set(ox + 27, oy + 9, PAL.concShade);
   buf.set(ox + 29, oy + 9, PAL.signRedHi);
 
-  // Original pixel-art Rosé portrait in warm gold frame (14x17 at ox+35, oy+3)
-  drawRosePortrait(buf, ox + 35, oy + 3, lit);
+  // Gold-framed wall artwork: neutral sunset print for public builds; optional personal portrait when opted in
+  if (process.env.GITHEM_INCLUDE_PERSONAL_PORTRAIT === "1") {
+    drawRosePortrait(buf, ox + 35, oy + 3, lit);
+  } else {
+    drawNeutralArtPoster(buf, ox + 35, oy + 3, lit);
+  }
 
   // Study desk across lower half
   buf.rect(ox + 7, oy + 26, 43, 4, PAL.woodBase);
@@ -367,11 +399,11 @@ export function buildNeighborhoodBuildingsSheet(): PixelBuffer {
     drawWindow(buf, ox + 20, oy + 30, 32, 30, "wood");
     drawWindow(buf, ox + 68, oy + 30, 32, 30, "wood");
 
-    // Wooden signboard: "木漏れ日" (crisp custom 8x8 pixel kanji!)
+    // Wooden signboard: "木漏れ日" (crisp custom 11x11 pixel kanji/kana, 4*11 + 3*4 = 56px centered in 82px)
     buf.rect(ox + 16, oy + 72, 86, 18, PAL.cedarDark);
     buf.rect(ox + 18, oy + 74, 82, 14, PAL.paperWarm);
     buf.outlineRect(ox + 18, oy + 74, 82, 14, PAL.cedarBase);
-    buf.drawKanjiText("木漏れ日", ox + 38, oy + 77, PAL.cedarDark, undefined, 2);
+    buf.drawKanjiText("木漏れ日", ox + 31, oy + 75, PAL.cedarDark, undefined, 4);
 
     // Pitched dark-slate shop awning canopy
     drawSlateRoof(buf, ox + 2, oy + 90, w - 4, 10);

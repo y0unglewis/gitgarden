@@ -177,6 +177,85 @@ function drawStaticBaseLayers(
   return drawnTiles;
 }
 
+function drawDynamicAndLightingLayers(
+  ctx: CanvasRenderingContext2D,
+  scene: AlleySceneModel,
+  assets: LoadedAssetAtlas,
+  elapsedMs: number,
+  reducedMotion: boolean,
+  dynamicEntities: readonly SceneEntity[] | undefined,
+  missingAssets: string[],
+  onMissingAsset?: (key: string) => void,
+): number {
+  let drawnEntities = 0;
+
+  const nightEmissives: SceneEntity[] = [];
+  for (const entity of scene.entities) {
+    if (entity.nightOnly) {
+      if (scene.lightingMode === "night") {
+        nightEmissives.push(entity);
+      }
+      continue;
+    }
+    if (entity.dayOnly && scene.lightingMode !== "day") continue;
+    if (entity.renderPass === "architecture") {
+      const meta = getSpriteMeta(entity.spriteId as SpriteId);
+      if (meta?.animation && entity.staticFrame === undefined) {
+        drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets, onMissingAsset);
+      }
+      drawnEntities++;
+    }
+  }
+
+  // Layer 4: Depth-sorted props, vehicles, details, characters, simulated NPCs/animals, and FX
+  const ySortedEntities =
+    dynamicEntities && dynamicEntities.length > 0
+      ? sortSceneEntities([
+          ...scene.entities.filter((e) => e.renderPass === "ySorted"),
+          ...dynamicEntities.filter((e) => e.renderPass === "ySorted"),
+        ])
+      : scene.entities.filter((e) => e.renderPass === "ySorted");
+
+  for (const entity of ySortedEntities) {
+    drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets, onMissingAsset);
+    drawnEntities++;
+  }
+
+  // Layer 5: Overhead awning valance, hanging bulb/lantern, garlands, wires, birds, and falling leaves
+  for (const entity of scene.entities) {
+    if (entity.renderPass !== "overhead") continue;
+    drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets, onMissingAsset);
+    drawnEntities++;
+  }
+  drawOverheadWires(ctx, scene.wires, scene.lightingMode === "night");
+  if (dynamicEntities) {
+    for (const entity of dynamicEntities) {
+      if (entity.renderPass !== "overhead") continue;
+      drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets, onMissingAsset);
+      drawnEntities++;
+    }
+  }
+
+  // Layer 6: Atmospheric Day / Night lighting pass
+  renderLightingPass(ctx, scene, elapsedMs, reducedMotion);
+
+  // Paint crisp emissive lit windows & Residence 17 study room ON TOP of nocturnal multiply grade
+  if (scene.lightingMode === "night") {
+    for (const entity of nightEmissives) {
+      drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets, onMissingAsset);
+      drawnEntities++;
+    }
+    if (scene.room17Lit) {
+      const room = scene.entities.find((e) => e.id === "arch_res17_room");
+      if (room) {
+        drawSpriteEntity(ctx, room, assets, elapsedMs, reducedMotion, missingAssets, onMissingAsset);
+      }
+    }
+  }
+
+  return drawnEntities;
+}
+
 /**
  * Pure Canvas 2D renderer for any AlleySceneModel (logical 960x540).
  * Always enforces `imageSmoothingEnabled = false` for sharp pixel-art edges.
@@ -192,71 +271,16 @@ export function renderAlleyScene(
   const missingAssets: string[] = [];
 
   const drawnTiles = drawStaticBaseLayers(ctx, scene, assets, missingAssets, options.onMissingAsset);
-  let drawnEntities = 0;
-
-  const nightEmissives: SceneEntity[] = [];
-  for (const entity of scene.entities) {
-    if (entity.nightOnly) {
-      if (scene.lightingMode === "night") {
-        nightEmissives.push(entity);
-      }
-      continue;
-    }
-    if (entity.dayOnly && scene.lightingMode !== "day") continue;
-    if (entity.renderPass === "architecture") {
-      const meta = getSpriteMeta(entity.spriteId as SpriteId);
-      if (meta?.animation && entity.staticFrame === undefined) {
-        drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets, options.onMissingAsset);
-      }
-      drawnEntities++;
-    }
-  }
-
-  // Layer 4: Depth-sorted props, vehicles, details, characters, simulated NPCs/animals, and FX
-  const ySortedEntities =
-    options.dynamicEntities && options.dynamicEntities.length > 0
-      ? sortSceneEntities([
-          ...scene.entities.filter((e) => e.renderPass === "ySorted"),
-          ...options.dynamicEntities.filter((e) => e.renderPass === "ySorted"),
-        ])
-      : scene.entities.filter((e) => e.renderPass === "ySorted");
-
-  for (const entity of ySortedEntities) {
-    drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets, options.onMissingAsset);
-    drawnEntities++;
-  }
-
-  // Layer 5: Overhead awning valance, hanging bulb/lantern, garlands, wires, birds, and falling leaves
-  for (const entity of scene.entities) {
-    if (entity.renderPass !== "overhead") continue;
-    drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets, options.onMissingAsset);
-    drawnEntities++;
-  }
-  drawOverheadWires(ctx, scene.wires, scene.lightingMode === "night");
-  if (options.dynamicEntities) {
-    for (const entity of options.dynamicEntities) {
-      if (entity.renderPass !== "overhead") continue;
-      drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets, options.onMissingAsset);
-      drawnEntities++;
-    }
-  }
-
-  // Layer 6: Atmospheric Day / Night lighting pass
-  renderLightingPass(ctx, scene, elapsedMs, reducedMotion);
-
-  // Paint crisp emissive lit windows & Residence 17 study room ON TOP of nocturnal multiply grade
-  if (scene.lightingMode === "night") {
-    for (const entity of nightEmissives) {
-      drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets, options.onMissingAsset);
-      drawnEntities++;
-    }
-    if (scene.room17Lit) {
-      const room = scene.entities.find((e) => e.id === "arch_res17_room");
-      if (room) {
-        drawSpriteEntity(ctx, room, assets, elapsedMs, reducedMotion, missingAssets, options.onMissingAsset);
-      }
-    }
-  }
+  const drawnEntities = drawDynamicAndLightingLayers(
+    ctx,
+    scene,
+    assets,
+    elapsedMs,
+    reducedMotion,
+    options.dynamicEntities,
+    missingAssets,
+    options.onMissingAsset,
+  );
 
   return { drawnTiles, drawnEntities, missingAssets };
 }
@@ -304,61 +328,15 @@ export class WorldRenderCache {
     ctx.clearRect(0, 0, SCENE_WIDTH, SCENE_HEIGHT);
     ctx.drawImage(this.staticCanvas, 0, 0);
 
-    const nightEmissives: SceneEntity[] = [];
-    for (const entity of scene.entities) {
-      if (entity.nightOnly) {
-        if (scene.lightingMode === "night") {
-          nightEmissives.push(entity);
-        }
-        continue;
-      }
-      if (entity.dayOnly && scene.lightingMode !== "day") continue;
-      if (entity.renderPass === "architecture") {
-        const meta = getSpriteMeta(entity.spriteId as SpriteId);
-        if (meta?.animation && entity.staticFrame === undefined) {
-          drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets);
-        }
-      }
-    }
-
-    const ySortedEntities =
-      dynamicEntities && dynamicEntities.length > 0
-        ? sortSceneEntities([
-            ...scene.entities.filter((e) => e.renderPass === "ySorted"),
-            ...dynamicEntities.filter((e) => e.renderPass === "ySorted"),
-          ])
-        : scene.entities.filter((e) => e.renderPass === "ySorted");
-
-    for (const entity of ySortedEntities) {
-      drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets);
-    }
-
-    for (const entity of scene.entities) {
-      if (entity.renderPass !== "overhead") continue;
-      drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets);
-    }
-    drawOverheadWires(ctx, scene.wires, scene.lightingMode === "night");
-    if (dynamicEntities) {
-      for (const entity of dynamicEntities) {
-        if (entity.renderPass !== "overhead") continue;
-        drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets);
-      }
-    }
-
-    renderLightingPass(ctx, scene, elapsedMs, reducedMotion);
-
-    if (scene.lightingMode === "night") {
-      for (const entity of nightEmissives) {
-        drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets);
-      }
-      // Keep Residence No. 17 lit study room crisp above nocturnal multiply grade
-      if (scene.room17Lit) {
-        const room = scene.entities.find((e) => e.id === "arch_res17_room");
-        if (room) {
-          drawSpriteEntity(ctx, room, assets, elapsedMs, reducedMotion, missingAssets);
-        }
-      }
-    }
+    drawDynamicAndLightingLayers(
+      ctx,
+      scene,
+      assets,
+      elapsedMs,
+      reducedMotion,
+      dynamicEntities,
+      missingAssets,
+    );
   }
 }
 

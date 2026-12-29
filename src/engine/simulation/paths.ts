@@ -1,19 +1,18 @@
 import type { Point } from "./types";
 
-/** Sidewalk & lower walkway Y corridors keeping pedestrians clear of buildings & active road lanes */
+/** Sidewalk corridors keeping pedestrians strictly on the wide terrazzo sidewalk (y=348..430) */
 export const UPPER_SIDEWALK_Y = 390;
-export const LOWER_WALKWAY_Y = 506;
+export const OUTER_SIDEWALK_Y = 426;
+export const SIDEWALK_MAX_Y = 432;
+export const ROADWAY_MIN_Y = 444;
 export const WEST_SPAWN_X = -24;
 export const EAST_SPAWN_X = 984;
 
-/** Road traffic lane Y coordinates & offscreen spawn/despawn margins */
+/** Road traffic lane Y coordinates inside the concrete roadway (below parked curb vehicles at y=462..464) */
 export const ROAD_LANES = {
-  west: { y: 468, spawnX: 1008, despawnX: -48, dir: -1 as const, flipX: true },
-  east: { y: 492, spawnX: -48, despawnX: 1008, dir: 1 as const, flipX: false },
+  west: { y: 482, spawnX: 1008, despawnX: -48, dir: -1 as const, flipX: true },
+  east: { y: 504, spawnX: -48, despawnX: 1008, dir: 1 as const, flipX: false },
 } as const;
-
-/** Designated crosswalk X positions for crossing between lower walkway and storefront sidewalk */
-export const CROSSWALK_XS: readonly number[] = [246, 688, 840];
 
 /** Named storefront interaction points & worker anchors */
 export const INTERACTION_SLOTS = {
@@ -86,50 +85,29 @@ export const LEAF_ORIGINS: readonly Point[] = [
   { x: 928, y: 292 },
 ];
 
-function nearestCrosswalkX(x: number): number {
-  let best = CROSSWALK_XS[0]!;
-  let bestDist = Math.abs(x - best);
-  for (let i = 1; i < CROSSWALK_XS.length; i++) {
-    const cx = CROSSWALK_XS[i]!;
-    const d = Math.abs(x - cx);
-    if (d < bestDist) {
-      bestDist = d;
-      best = cx;
-    }
-  }
-  return best;
+function clampSidewalkY(y: number): number {
+  return Math.max(354, Math.min(SIDEWALK_MAX_Y, y));
 }
 
 /**
- * Pure sidewalk-aware path builder that keeps pedestrians strictly outside
- * building interiors (`y >= 354`) and uses designated crosswalks when transitioning
- * between the storefront sidewalk and the lower walkway.
+ * Pure sidewalk-only path builder keeping every pedestrian strictly between
+ * building thresholds (y >= 354) and the outer sidewalk curb (y <= SIDEWALK_MAX_Y).
+ * Pedestrians never walk inside the vehicle roadway (y >= ROADWAY_MIN_Y).
  */
 export function computeSidewalkPath(from: Point, to: Point): Point[] {
-  const fromLower = from.y >= 445;
-  const toLower = to.y >= 445;
+  const safeFromY = clampSidewalkY(from.y);
+  const safeToY = clampSidewalkY(to.y);
+  const corridorY = Math.abs(safeFromY - OUTER_SIDEWALK_Y) <= 10 || Math.abs(safeToY - OUTER_SIDEWALK_Y) <= 10
+    ? OUTER_SIDEWALK_Y
+    : UPPER_SIDEWALK_Y;
   const points: Point[] = [];
 
-  if (fromLower === toLower) {
-    const corridorY = fromLower ? LOWER_WALKWAY_Y : UPPER_SIDEWALK_Y;
-    if (Math.abs(from.y - corridorY) > 6) {
-      points.push({ x: from.x, y: corridorY });
-    }
-    if (Math.abs(to.x - from.x) > 4) {
-      points.push({ x: to.x, y: corridorY });
-    }
-    points.push({ x: to.x, y: Math.max(354, to.y) });
-    return points;
+  if (Math.abs(safeFromY - corridorY) > 4) {
+    points.push({ x: from.x, y: corridorY });
   }
-
-  const crossX = nearestCrosswalkX((from.x + to.x) / 2);
-  const startCorridorY = fromLower ? LOWER_WALKWAY_Y : UPPER_SIDEWALK_Y;
-  const endCorridorY = toLower ? LOWER_WALKWAY_Y : UPPER_SIDEWALK_Y;
-
-  points.push({ x: from.x, y: startCorridorY });
-  points.push({ x: crossX, y: startCorridorY });
-  points.push({ x: crossX, y: endCorridorY });
-  points.push({ x: to.x, y: endCorridorY });
-  points.push({ x: to.x, y: Math.max(354, to.y) });
+  if (Math.abs(to.x - from.x) > 4) {
+    points.push({ x: to.x, y: corridorY });
+  }
+  points.push({ x: to.x, y: safeToY });
   return points;
 }

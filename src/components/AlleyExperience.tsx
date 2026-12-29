@@ -23,6 +23,12 @@ import { InfoPanel } from "./InfoPanel";
 import { NoticeboardPanel } from "./NoticeboardPanel";
 import { TopHud } from "./TopHud";
 
+const FOCUS_PRESETS: Record<string, { centerX: number; centerY: number; zoom: number }> = {
+  hcmute: { centerX: 836, centerY: 265, zoom: 3 },
+  residence17: { centerX: 298, centerY: 206, zoom: 4 },
+  komorebi: { centerX: 72, centerY: 326, zoom: 3.5 },
+};
+
 export function AlleyExperience() {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [fixtureId, setFixtureId] = useState<DemoFixtureId>(DEFAULT_FIXTURE_ID);
@@ -42,11 +48,12 @@ export function AlleyExperience() {
 
   const [viewport, setViewport] = useState({ width: 1366, height: 768 });
   const hasInitializedCamera = useRef(false);
+  const pendingFocusRef = useRef<string | null>(null);
   const [camera, setCamera] = useState<CameraState>(() =>
     createDefaultCamera(1366, 768, SCENE_WIDTH, SCENE_HEIGHT),
   );
 
-  // Hydrate persisted user preferences & optional preview query params safely after mount
+  // Hydrate persisted user preferences & safe read-only preview query params after mount
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -61,6 +68,20 @@ export function AlleyExperience() {
       if (qpLighting === "day" || qpLighting === "night") {
         setLightingMode(qpLighting);
       }
+      const qpFocus = params.get("focus");
+      if (qpFocus && qpFocus in FOCUS_PRESETS) {
+        pendingFocusRef.current = qpFocus;
+        const preset = FOCUS_PRESETS[qpFocus]!;
+        setCamera(
+          clampCamera(
+            { ...preset, isFitMode: false },
+            viewport.width,
+            viewport.height,
+            SCENE_WIDTH,
+            SCENE_HEIGHT,
+          ),
+        );
+      }
 
       const storedCredit = window.localStorage.getItem(SITE_CONFIG.storageKeys.showCreatorCredit);
       if (storedCredit === "false") setShowCreatorCredit(false);
@@ -73,10 +94,15 @@ export function AlleyExperience() {
     } catch {
       // Ignore storage errors in restricted browsing contexts
     }
+    // Run strictly once on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Expose lightweight camera inspection hook for deterministic visual regression checks
+  // Restrict debug globals to non-production builds only
   useEffect(() => {
+    if (process.env.NODE_ENV === "production") {
+      return;
+    }
     const win = window as unknown as {
       __GITHEM_DEBUG__?: {
         setCamera: (centerX: number, centerY: number, zoom: number) => void;
@@ -155,10 +181,13 @@ export function AlleyExperience() {
           if (document.activeElement instanceof HTMLElement) {
             document.activeElement.blur();
           }
-        } else if (focusMode) {
-          setFocusMode(false);
         } else if (infoOpen) {
           setInfoOpen(false);
+        } else if (fixturesOpen || summaryOpen) {
+          setFixturesOpen(false);
+          setSummaryOpen(false);
+        } else if (focusMode) {
+          setFocusMode(false);
         }
         return;
       }
@@ -175,13 +204,23 @@ export function AlleyExperience() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [focusMode, infoOpen, noticeboardOpen]);
+  }, [focusMode, infoOpen, noticeboardOpen, fixturesOpen, summaryOpen]);
 
   const handleViewportResize = useCallback((width: number, height: number) => {
     setViewport({ width, height });
     setCamera((prev) => {
       if (!hasInitializedCamera.current) {
         hasInitializedCamera.current = true;
+        const focusKey = pendingFocusRef.current;
+        if (focusKey && focusKey in FOCUS_PRESETS) {
+          return clampCamera(
+            { ...FOCUS_PRESETS[focusKey]!, isFitMode: false },
+            width,
+            height,
+            SCENE_WIDTH,
+            SCENE_HEIGHT,
+          );
+        }
         return createDefaultCamera(width, height, SCENE_WIDTH, SCENE_HEIGHT);
       }
       return clampCamera(prev, width, height, SCENE_WIDTH, SCENE_HEIGHT);

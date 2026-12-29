@@ -21,8 +21,8 @@ export interface GroundTilePlacement {
  *  - Row 0 (y=348..380): Building thresholds, Hẻm 18 mouth (cols 20..22), HCMUTE student pathway (cols 25..27)
  *  - Row 1 (y=380..412): Wide neighborhood sidewalk (`vỉa hè`)
  *  - Row 2 (y=412..444): Granite curb edge + storm drain inlets
- *  - Row 3 (y=444..476): Upper concrete street lane
- *  - Row 4 (y=476..508): Lower concrete street lane (pedestrian corridor)
+ *  - Row 3 (y=444..476): Upper concrete street lane (parked curb vehicles)
+ *  - Row 4 (y=476..508): Lower concrete street lane (westbound & eastbound traffic)
  *  - Row 5 (y=508..540): Opposite foreground curb framing the world
  */
 export function buildGroundTilemap(rng: DeterministicRng): GroundTilePlacement[] {

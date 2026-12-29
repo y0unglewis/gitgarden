@@ -15,6 +15,7 @@ import {
   FOCUS_PRESETS,
   parsePreviewParams,
   type FocusPresetId,
+  type HdFocusPresetId,
 } from "@/domain/preview-params";
 import {
   computeMsUntilNextHourBoundary,
@@ -27,7 +28,7 @@ import { buildAlleyScene } from "@/engine/alley-engine";
 import type { InteractiveSpot } from "@/engine/scene-types";
 import { SCENE_HEIGHT, SCENE_WIDTH } from "@/engine/tilemap";
 import { HD_WORLD_HEIGHT, HD_WORLD_WIDTH } from "@/hd/hd-registry";
-import { buildHdCafeScene } from "@/hd/hd-scene";
+import { buildHdCafeScene, HD_LANDMARK_PRESETS } from "@/hd/hd-scene";
 import {
   clampCamera,
   createDefaultCamera,
@@ -85,6 +86,7 @@ export function AlleyExperience() {
   const [viewport, setViewport] = useState({ width: 1366, height: 768 });
   const hasInitializedCamera = useRef(false);
   const pendingFocusRef = useRef<FocusPresetId | null>(null);
+  const pendingHdFocusRef = useRef<HdFocusPresetId | null>(null);
   const [camera, setCamera] = useState<CameraState>(() =>
     createDefaultCamera(1366, 768, SCENE_WIDTH, SCENE_HEIGHT),
   );
@@ -285,7 +287,21 @@ export function AlleyExperience() {
         const rect = rootRef.current?.getBoundingClientRect();
         const initW = rect && rect.width > 0 ? Math.round(rect.width) : viewport.width;
         const initH = rect && rect.height > 0 ? Math.round(rect.height) : viewport.height;
-        setCamera(createDefaultCamera(initW, initH, HD_WORLD_WIDTH, HD_WORLD_HEIGHT));
+        if (preview.hdFocusPreset && Object.prototype.hasOwnProperty.call(HD_LANDMARK_PRESETS, preview.hdFocusPreset)) {
+          pendingHdFocusRef.current = preview.hdFocusPreset;
+          const preset = HD_LANDMARK_PRESETS[preview.hdFocusPreset];
+          setCamera(
+            clampCamera(
+              { centerX: preset.centerX, centerY: preset.centerY, zoom: preset.zoom, isFitMode: false },
+              initW,
+              initH,
+              HD_WORLD_WIDTH,
+              HD_WORLD_HEIGHT,
+            ),
+          );
+        } else {
+          setCamera(createDefaultCamera(initW, initH, HD_WORLD_WIDTH, HD_WORLD_HEIGHT));
+        }
       }
       if (preview.freezeClock) {
         setFreezeClock(true);
@@ -296,7 +312,7 @@ export function AlleyExperience() {
       if (preview.pinnedTime) {
         pinnedTimeRef.current = preview.pinnedTime;
       }
-      if (preview.focusPreset) {
+      if (preview.focusPreset && preview.artMode === "legacy") {
         pendingFocusRef.current = preview.focusPreset;
         const preset = FOCUS_PRESETS[preview.focusPreset];
         setCamera(
@@ -565,6 +581,17 @@ export function AlleyExperience() {
     setCamera((prev) => {
       if (!hasInitializedCamera.current) {
         hasInitializedCamera.current = true;
+        const hdKey = pendingHdFocusRef.current;
+        if (hdKey && artModeRef.current === "hd" && Object.prototype.hasOwnProperty.call(HD_LANDMARK_PRESETS, hdKey)) {
+          const p = HD_LANDMARK_PRESETS[hdKey];
+          return clampCamera(
+            { centerX: p.centerX, centerY: p.centerY, zoom: p.zoom, isFitMode: false },
+            width,
+            height,
+            wW,
+            wH,
+          );
+        }
         const focusKey = pendingFocusRef.current;
         if (focusKey && artModeRef.current === "legacy" && Object.prototype.hasOwnProperty.call(FOCUS_PRESETS, focusKey)) {
           return clampCamera(
@@ -624,6 +651,23 @@ export function AlleyExperience() {
     setCamera(createDefaultCamera(viewport.width, viewport.height, worldW, worldH));
   }, [viewport, worldW, worldH]);
 
+  const handleJumpToLandmark = useCallback(
+    (id: HdFocusPresetId) => {
+      if (artModeRef.current !== "hd") return;
+      const preset = HD_LANDMARK_PRESETS[id];
+      setCamera(
+        clampCamera(
+          { centerX: preset.centerX, centerY: preset.centerY, zoom: preset.zoom, isFitMode: false },
+          viewport.width,
+          viewport.height,
+          HD_WORLD_WIDTH,
+          HD_WORLD_HEIGHT,
+        ),
+      );
+    },
+    [viewport],
+  );
+
   const handleSelectInteractiveSpot = useCallback((spotId: InteractiveSpot["id"]) => {
     if (spotId === "noticeboard") {
       setInfoOpen(false);
@@ -651,12 +695,15 @@ export function AlleyExperience() {
         <HdAlleyViewport
           scene={hdScene}
           fixtureId={liveActivity ? `github:${liveActivity.username}` : fixtureId}
+          localDate={timeState.isoDate}
+          localHour={timeState.hour}
           camera={camera}
           viewportW={viewport.width}
           viewportH={viewport.height}
           freezeClock={freezeClock}
           onViewportResize={handleViewportResize}
           onCameraChange={setCamera}
+          onSelectInteractiveSpot={handleSelectInteractiveSpot}
         />
       ) : (
         <AlleyViewport
@@ -775,6 +822,8 @@ export function AlleyExperience() {
                 : undefined
             }
             onReturnToDemo={liveActivity ? () => handleReturnToDemo(true) : undefined}
+            isHdPreview={artMode === "hd"}
+            onJumpToLandmark={artMode === "hd" ? handleJumpToLandmark : undefined}
             onZoomIn={handleZoomIn}
             onZoomOut={handleZoomOut}
             onFit={handleFit}

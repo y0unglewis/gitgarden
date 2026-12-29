@@ -1,26 +1,54 @@
 import { createRng } from "@/engine/prng";
-import { getHdSpriteMeta, HD_SIDEWALK_MAX_Y, type HdSpriteId } from "./hd-registry";
+import { getHdSpriteMeta, HD_SIDEWALK_MAX_Y, HD_WORLD_WIDTH, type HdSpriteId } from "./hd-registry";
 import {
-  HD_BARISTA_POS,
   HD_ROAD_LANES,
   HD_WALKER_LANE_Y,
   type HdSceneEntity,
   type HdSceneModel,
 } from "./hd-scene";
+import {
+  createInitialBusStopRuntime,
+  createInitialCafeOwner,
+  getBusGirlSpriteId,
+  getOwnerSpriteId,
+  isCafeOwnerScheduled,
+  reconcileBusStopForTime,
+  stepBusStopSequence,
+  stepCafeOwnerResident,
+  type HdBusStopRuntime,
+  type HdCafeOwnerRuntime,
+} from "./hd-residents";
 
 export const HD_SIMULATION_CAPS = {
   FIXED_STEP_MS: 20,
   MAX_DT_MS: 100,
   MAX_STEPS_PER_FRAME: 5,
-  SAFE_VEHICLE_FOLLOW_GAP: 150,
-  HARD_VEHICLE_STOP_GAP: 112,
-  MAX_TRAFFIC: 2,
+  SAFE_VEHICLE_FOLLOW_GAP: 168,
+  HARD_VEHICLE_STOP_GAP: 120,
+  BUS_CLEARANCE_GAP: 162,
+  MAX_TRAFFIC: 3,
   MAX_PETALS: 8,
 } as const;
 
+export const HD_STUDENT_WARDROBE_POOL: readonly HdSpriteId[] = [
+  "hd_wardrobe_blue_polo",
+  "hd_wardrobe_windbreaker",
+  "hd_wardrobe_hoodie",
+  "hd_wardrobe_tshirt_skirt",
+  "hd_wardrobe_varsity",
+  "hd_wardrobe_white_shirt",
+  "hd_student_boy_walk",
+] as const;
+
+export const HD_LOCAL_WARDROBE_POOL: readonly HdSpriteId[] = [
+  "hd_wardrobe_market_adult",
+  "hd_wardrobe_casual_man",
+  "hd_pedestrian_walk",
+] as const;
+
 export interface HdNpcActor {
   id: string;
-  role: "barista" | "seated_customer" | "student" | "pedestrian";
+  role: "seated_customer" | "student" | "pedestrian";
   spriteId: HdSpriteId;
   x: number;
   y: number;
@@ -28,6 +56,8 @@ export interface HdNpcActor {
   speedPxPerSec: number;
   walking: boolean;
   animTimeMs: number;
+  minX?: number;
+  maxX?: number;
 }
 
 export interface HdTrafficActor {
@@ -62,10 +92,18 @@ export interface HdPetalParticle {
   maxLifeMs: number;
 }
 
+export interface HdResidentsRuntime {
+  cafeOwner: HdCafeOwnerRuntime;
+  busStop: HdBusStopRuntime;
+}
+
 export interface HdSimulationState {
   elapsedMs: number;
   accumulatorMs: number;
   rngState: number;
+  /** Persistent contribution-independent residents */
+  residents: HdResidentsRuntime;
+  /** Procedurally generated contribution-driven population */
   npcs: HdNpcActor[];
   traffic: HdTrafficActor[];
   animals: HdAnimalActor[];
@@ -80,30 +118,50 @@ function frameFor(spriteId: HdSpriteId, animTimeMs: number): number {
 }
 
 /**
- * Creates a deterministic living simulation state for the HD Cà Phê Hẻm prototype.
- * Animals remain peaceful and alive even at zero contribution activity.
+ * Deterministically assigns diverse wardrobes so adjacent walkers avoid repeating
+ * the exact same outfit while staying stable for the entire local calendar day.
  */
-export function createInitialHdSimulation(scene: HdSceneModel): HdSimulationState {
+export function assignDeterministicWardrobes(
+  count: number,
+  pool: readonly HdSpriteId[],
+  rng: ReturnType<typeof createRng>,
+): HdSpriteId[] {
+  const deck = [...pool];
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = rng.int(0, i);
+    const tmp = deck[i]!;
+    deck[i] = deck[j]!;
+    deck[j] = tmp;
+  }
+  const assigned: HdSpriteId[] = [];
+  for (let i = 0; i < count; i++) {
+    let pick = deck[i % deck.length]!;
+    if (i > 0 && assigned[i - 1] === pick && deck.length > 1) {
+      pick = deck[(i + 1) % deck.length]!;
+    }
+    assigned.push(pick);
+  }
+  return assigned;
+}
+
+export function createInitialHdSimulation(
+  scene: HdSceneModel,
+  timeOptions: { localDate?: string; localHour?: number; reducedMotion?: boolean } = {},
+): HdSimulationState {
   const rng = createRng(scene.seeds.populationSeed);
+  const localDate = timeOptions.localDate ?? "2026-05-10";
+  const localHour = timeOptions.localHour ?? 12;
+  const reducedMotion = timeOptions.reducedMotion ?? false;
+
+  const residents: HdResidentsRuntime = {
+    cafeOwner: createInitialCafeOwner(localHour, scene.cafeOpen),
+    busStop: createInitialBusStopRuntime(localDate, localHour, reducedMotion),
+  };
+
   const npcs: HdNpcActor[] = [];
   let seq = 1;
 
-  if (scene.cafeOpen) {
-    // Barista stands BEHIND the single architectural counter (`y=534 < counter sortY=540`) for crisp depth occlusion
-    npcs.push({
-      id: `hd_barista_${seq++}`,
-      role: "barista",
-      spriteId: scene.activityTier === "high" ? "hd_barista_pour" : "hd_barista_wipe",
-      x: HD_BARISTA_POS.x,
-      y: HD_BARISTA_POS.y,
-      facing: "right",
-      speedPxPerSec: 0,
-      walking: false,
-      animTimeMs: 0,
-    });
-  }
-
-  // Populate seated café customers strictly from occupied seats (each owns its baked stool)
+  // Seated café customers strictly from occupied seats (each owns its baked stool)
   const occupiedSeats = scene.seats.filter((s) => s.occupied && s.occupantSpriteId);
   for (let i = 0; i < occupiedSeats.length; i++) {
     const seat = occupiedSeats[i]!;
@@ -120,57 +178,68 @@ export function createInitialHdSimulation(scene: HdSceneModel): HdSimulationStat
     });
   }
 
-  // Calm standing student girl near café entrance (clear of walking lanes y=642..648)
+  // Standing student chatting near HCMUTE campus entrance (low+)
   if (scene.activityTier !== "quiet") {
     npcs.push({
       id: `hd_student_idle_${seq++}`,
       role: "student",
       spriteId: "hd_student_girl_idle",
-      x: 1054,
-      y: 606,
-      facing: "left",
+      x: 1916,
+      y: 604,
+      facing: "right",
       speedPxPerSec: 0,
       walking: false,
       animTimeMs: 240,
     });
   }
 
-  // Sidewalk walkers strictly bounded on unobstructed promenade lanes (y=642..648 <= HD_SIDEWALK_MAX_Y=660)
+  // Procedural diverse sidewalk walkers strictly on unobstructed promenade lanes (y=642..648)
   const walkerCount =
     scene.activityTier === "quiet"
-      ? 1
+      ? 2
       : scene.activityTier === "low"
-        ? 1
+        ? 4
         : scene.activityTier === "medium"
-          ? 2
-          : 3;
+          ? 7
+          : 10;
+
+  const mixedPool: HdSpriteId[] = [
+    ...HD_STUDENT_WARDROBE_POOL,
+    ...HD_LOCAL_WARDROBE_POOL,
+  ];
+  const wardrobes = assignDeterministicWardrobes(walkerCount, mixedPool, rng);
 
   for (let i = 0; i < walkerCount; i++) {
-    const isStudent = i % 2 === 0;
+    const spriteId = wardrobes[i]!;
+    const isLocal = HD_LOCAL_WARDROBE_POOL.includes(spriteId);
     const goingRight = i % 2 === 0;
+    const baseSpacing = Math.floor(HD_WORLD_WIDTH / Math.max(1, walkerCount));
+    const startX = (140 + i * baseSpacing + rng.int(-36, 36)) % (HD_WORLD_WIDTH - 120);
     npcs.push({
       id: `hd_walker_${seq++}`,
-      role: isStudent ? "student" : "pedestrian",
-      spriteId: isStudent ? "hd_student_boy_walk" : "hd_pedestrian_walk",
-      x: 180 + i * 380 + rng.int(-40, 40),
+      role: isLocal ? "pedestrian" : "student",
+      spriteId,
+      x: startX,
       y: goingRight ? HD_WALKER_LANE_Y.east : HD_WALKER_LANE_Y.west,
       facing: goingRight ? "right" : "left",
-      speedPxPerSec: rng.int(34, 46),
+      speedPxPerSec: rng.int(34, 48),
       walking: true,
       animTimeMs: i * 190,
+      minX: isLocal ? undefined : undefined,
+      maxX: undefined,
     });
   }
 
-  // Road traffic riders (pink-helmet scooter eastbound, delivery motorbike westbound)
+  // Road traffic riders (scooter & delivery motorbikes)
   const traffic: HdTrafficActor[] = [];
   if (scene.activityTier !== "quiet") {
     traffic.push({
       id: `hd_traffic_${seq++}`,
       spriteId: "hd_rider_scooter",
       lane: "east",
-      x: 420,
+      x: 820,
       y: HD_ROAD_LANES.east.y,
-      speedPxPerSec: 78,
+      speedPxPerSec: 80,
       animTimeMs: 0,
     });
   }
@@ -179,46 +248,77 @@ export function createInitialHdSimulation(scene: HdSceneModel): HdSimulationStat
       id: `hd_traffic_${seq++}`,
       spriteId: "hd_rider_delivery",
       lane: "west",
-      x: 1120,
+      x: 1620,
       y: HD_ROAD_LANES.west.y,
       speedPxPerSec: 84,
       animTimeMs: 90,
     });
   }
+  if (scene.activityTier === "high") {
+    traffic.push({
+      id: `hd_traffic_${seq++}`,
+      spriteId: "hd_rider_scooter",
+      lane: "east",
+      x: 1960,
+      y: HD_ROAD_LANES.east.y,
+      speedPxPerSec: 76,
+      animTimeMs: 40,
+    });
+  }
 
-  // Animals always present regardless of GitHub activity (clear of promenade lanes y=642..648)
+  // Neighborhood animals always alive even on zero-contribution days
   const animals: HdAnimalActor[] = [
     {
-      id: "hd_animal_dog",
+      id: "hd_animal_dog_cafe",
       species: "dog",
       spriteId: "hd_sleeping_dog",
-      x: 690,
+      x: 1020,
       y: 626,
       dir: 1,
       speedPxPerSec: 0,
       animTimeMs: 0,
     },
     {
-      id: "hd_animal_cat",
+      id: "hd_animal_cat_walk",
       species: "cat",
       spriteId: "hd_calico_cat",
-      x: 406,
+      x: 768,
       y: 604,
       dir: 1,
       speedPxPerSec: 18,
       animTimeMs: 140,
     },
+    {
+      id: "hd_animal_cat_komorebi",
+      species: "cat",
+      spriteId: "hd_cat_bench",
+      x: 206,
+      y: 602,
+      dir: 1,
+      speedPxPerSec: 0,
+      animTimeMs: 280,
+    },
+    {
+      id: "hd_animal_dog_repair",
+      species: "dog",
+      spriteId: "hd_dog_shaded",
+      x: 1510,
+      y: 604,
+      dir: 1,
+      speedPxPerSec: 0,
+      animTimeMs: 420,
+    },
   ];
 
-  // Gentle falling bougainvillea petals drifting from the rooftop vine
-  const petals: HdPetalParticle[] = Array.from({ length: 4 }, (_, i) => ({
+  // Falling bougainvillea petals drifting around Komorebi & Cà Phê Hẻm
+  const petals: HdPetalParticle[] = Array.from({ length: 6 }, (_, i) => ({
     id: `hd_petal_${seq++}`,
-    x: 760 + i * 38,
-    y: 340 + i * 48,
+    x: i < 3 ? 110 + i * 52 : 1040 + (i - 3) * 44,
+    y: 310 + (i % 3) * 58,
     vx: 10 + (i % 2) * 5,
     vy: 18 + (i % 3) * 4,
     phase: i * 1.4,
-    lifeMs: i * 800,
+    lifeMs: i * 700,
     maxLifeMs: 6500,
   }));
 
@@ -226,6 +326,7 @@ export function createInitialHdSimulation(scene: HdSceneModel): HdSimulationStat
     elapsedMs: 0,
     accumulatorMs: 0,
     rngState: scene.seeds.populationSeed >>> 0,
+    residents,
     npcs,
     traffic,
     animals,
@@ -234,7 +335,41 @@ export function createInitialHdSimulation(scene: HdSceneModel): HdSimulationStat
   };
 }
 
-function advanceLane(vehicles: HdTrafficActor[], laneName: "west" | "east", dtSec: number, dtMs: number): void {
+/**
+ * Reconciles persistent resident schedules (female café owner & bus-stop girl)
+ * on hourly transitions, visibility resume, or timezone changes WITHOUT resetting
+ * procedural NPC positions, traffic, animals, or simulation elapsed time.
+ */
+export function reconcileHdSimulationTime(
+  state: HdSimulationState,
+  scene: HdSceneModel,
+  localDate: string,
+  localHour: number,
+  options: { isInitialLoad?: boolean; reducedMotion?: boolean } = {},
+): HdSimulationState {
+  state.residents.cafeOwner.present = isCafeOwnerScheduled(localHour);
+  if (!scene.cafeOpen && state.residents.cafeOwner.present) {
+    state.residents.cafeOwner.action = "idle";
+  }
+  state.residents.busStop = reconcileBusStopForTime(
+    state.residents.busStop,
+    localDate,
+    localHour,
+    {
+      isInitialLoad: options.isInitialLoad ?? false,
+      reducedMotion: options.reducedMotion ?? false,
+    },
+  );
+  return state;
+}
+
+function advanceLane(
+  vehicles: HdTrafficActor[],
+  laneName: "west" | "east",
+  dtSec: number,
+  dtMs: number,
+  activeBusX: number | null,
+): void {
   const lane = HD_ROAD_LANES[laneName];
   const sorted = [...vehicles].sort((a, b) => (lane.dir === 1 ? b.x - a.x : a.x - b.x));
   let prevX: number | null = null;
@@ -243,6 +378,15 @@ function advanceLane(vehicles: HdTrafficActor[], laneName: "west" | "east", dtSe
   for (const v of sorted) {
     v.animTimeMs += dtMs;
     let speed = v.speedPxPerSec;
+
+    // Westbound traffic yields gracefully behind active city bus inside bus bay
+    if (laneName === "west" && activeBusX !== null) {
+      const gapToBus = v.x - activeBusX;
+      if (gapToBus > 0 && gapToBus < HD_SIMULATION_CAPS.BUS_CLEARANCE_GAP) {
+        speed = 0;
+      }
+    }
+
     if (prevX !== null) {
       const gap = lane.dir === 1 ? prevX - v.x : v.x - prevX;
       if (gap <= HD_SIMULATION_CAPS.HARD_VEHICLE_STOP_GAP) {
@@ -269,9 +413,12 @@ function advanceLane(vehicles: HdTrafficActor[], laneName: "west" | "east", dtSe
   }
 }
 
-function stepFixedHdTick(state: HdSimulationState, dtMs: number): void {
+function stepFixedHdTick(state: HdSimulationState, dtMs: number, cafeOpen: boolean): void {
   const dtSec = dtMs / 1000;
   state.elapsedMs += dtMs;
+
+  stepCafeOwnerResident(state.residents.cafeOwner, cafeOpen, dtMs);
+  stepBusStopSequence(state.residents.busStop, dtMs);
 
   for (const npc of state.npcs) {
     npc.animTimeMs += dtMs;
@@ -279,46 +426,55 @@ function stepFixedHdTick(state: HdSimulationState, dtMs: number): void {
     const dir = npc.facing === "right" ? 1 : -1;
     npc.x += dir * npc.speedPxPerSec * dtSec;
     npc.y = Math.min(HD_SIDEWALK_MAX_Y - 4, npc.y);
-    if (npc.x > 1488) npc.x = -48;
-    if (npc.x < -48) npc.x = 1488;
+    if (npc.x > HD_WORLD_WIDTH + 48) npc.x = -48;
+    if (npc.x < -48) npc.x = HD_WORLD_WIDTH + 48;
   }
 
+  const activeBusX = state.residents.busStop.busPhase !== "inactive" ? state.residents.busStop.busX : null;
   advanceLane(
     state.traffic.filter((v) => v.lane === "east"),
     "east",
     dtSec,
     dtMs,
+    null,
   );
   advanceLane(
     state.traffic.filter((v) => v.lane === "west"),
     "west",
     dtSec,
     dtMs,
+    activeBusX,
   );
 
   for (const animal of state.animals) {
     animal.animTimeMs += dtMs;
-    if (animal.species === "cat") {
+    if (animal.species === "cat" && animal.speedPxPerSec > 0) {
       animal.x += animal.dir * animal.speedPxPerSec * dtSec;
-      if (animal.x > 440) animal.dir = -1;
-      if (animal.x < 340) animal.dir = 1;
+      if (animal.x > 808) animal.dir = -1;
+      if (animal.x < 712) animal.dir = 1;
     }
   }
 
-  for (const p of state.petals) {
+  for (let i = 0; i < state.petals.length; i++) {
+    const p = state.petals[i]!;
     p.lifeMs += dtMs;
     const sway = Math.sin(p.lifeMs / 650 + p.phase) * 14;
     p.x += (p.vx + sway) * dtSec;
     p.y += p.vy * dtSec;
     if (p.y > 654 || p.lifeMs >= p.maxLifeMs) {
       p.lifeMs = 0;
-      p.x = 740 + ((p.phase * 70) % 180);
-      p.y = 326 + ((p.phase * 30) % 40);
+      const base = i < 3 ? 90 : 1030;
+      p.x = base + ((p.phase * 70) % 180);
+      p.y = 320 + ((p.phase * 30) % 40);
     }
   }
 }
 
-export function stepHdSimulation(state: HdSimulationState, rawDtMs: number): HdSimulationState {
+export function stepHdSimulation(
+  state: HdSimulationState,
+  rawDtMs: number,
+  cafeOpen = true,
+): HdSimulationState {
   const clamped = Math.max(0, Math.min(rawDtMs, HD_SIMULATION_CAPS.MAX_DT_MS));
   state.accumulatorMs += clamped;
   let steps = 0;
@@ -326,7 +482,7 @@ export function stepHdSimulation(state: HdSimulationState, rawDtMs: number): HdS
     state.accumulatorMs >= HD_SIMULATION_CAPS.FIXED_STEP_MS &&
     steps < HD_SIMULATION_CAPS.MAX_STEPS_PER_FRAME
   ) {
-    stepFixedHdTick(state, HD_SIMULATION_CAPS.FIXED_STEP_MS);
+    stepFixedHdTick(state, HD_SIMULATION_CAPS.FIXED_STEP_MS, cafeOpen);
     state.accumulatorMs -= HD_SIMULATION_CAPS.FIXED_STEP_MS;
     steps++;
   }
@@ -336,6 +492,57 @@ export function stepHdSimulation(state: HdSimulationState, rawDtMs: number): HdS
 export function projectHdSimulationEntities(state: HdSimulationState): HdSceneEntity[] {
   const out: HdSceneEntity[] = [];
 
+  // 1. Permanent Female Café Owner
+  const owner = state.residents.cafeOwner;
+  if (owner.present) {
+    const spriteId = getOwnerSpriteId(owner.action);
+    out.push({
+      id: owner.residentId,
+      spriteId,
+      category: "character",
+      renderPass: "ySorted",
+      x: Math.round(owner.x),
+      y: Math.round(owner.y),
+      sortY: Math.round(owner.y),
+      layerOrder: 1,
+      flipX: owner.facing === "left",
+      staticFrame: frameFor(spriteId, owner.animTimeMs),
+    });
+  }
+
+  // 2. Permanent Bus-Stop Girl & City Bus
+  const busStop = state.residents.busStop;
+  if (busStop.girlState !== "absent") {
+    const spriteId = getBusGirlSpriteId(busStop.girlPose);
+    out.push({
+      id: busStop.residentId,
+      spriteId,
+      category: "character",
+      renderPass: "ySorted",
+      x: Math.round(busStop.girlX),
+      y: Math.round(busStop.girlY),
+      sortY: busStop.girlState === "boarding" ? Math.round(busStop.girlY) : 564,
+      layerOrder: 2,
+      flipX: false,
+      staticFrame: frameFor(spriteId, busStop.animTimeMs),
+    });
+  }
+
+  if (busStop.busPhase !== "inactive") {
+    out.push({
+      id: "hd_city_bus",
+      spriteId: busStop.busPhase === "boarding" ? "hd_city_bus_open" : "hd_city_bus_closed",
+      category: "vehicle",
+      renderPass: "ySorted",
+      x: Math.round(busStop.busX),
+      y: Math.round(busStop.busY),
+      sortY: Math.round(busStop.busY),
+      layerOrder: 3,
+      flipX: false,
+    });
+  }
+
+  // 3. Procedural contribution-driven NPCs
   for (const npc of state.npcs) {
     out.push({
       id: npc.id,
@@ -351,6 +558,7 @@ export function projectHdSimulationEntities(state: HdSimulationState): HdSceneEn
     });
   }
 
+  // 4. Moving traffic
   for (const v of state.traffic) {
     out.push({
       id: v.id,
@@ -366,6 +574,7 @@ export function projectHdSimulationEntities(state: HdSimulationState): HdSceneEn
     });
   }
 
+  // 5. Animals
   for (const animal of state.animals) {
     out.push({
       id: animal.id,
@@ -381,6 +590,7 @@ export function projectHdSimulationEntities(state: HdSimulationState): HdSceneEn
     });
   }
 
+  // 6. Bougainvillea petals
   for (const p of state.petals) {
     out.push({
       id: p.id,

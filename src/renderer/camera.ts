@@ -74,6 +74,23 @@ export function createDefaultCamera(
 
   let targetZoom = fitZoom;
 
+  if (worldW > 1440) {
+    // Panoramic HD neighborhood (2688x810): fill viewport height comfortably centered on Cà Phê Hẻm
+    targetZoom = Math.min(aspect >= 1.3 ? 1.35 : WORLD_MAX_ZOOM, Math.max(fitZoom, heightFillZoom));
+    return clampCamera(
+      {
+        zoom: targetZoom,
+        centerX: 1020,
+        centerY: worldH / 2,
+        isFitMode: Math.abs(targetZoom - fitZoom) < 0.005,
+      },
+      safeW,
+      safeH,
+      worldW,
+      worldH,
+    );
+  }
+
   if (aspect >= 1.3) {
     // Landscape desktop, laptop, ultrawide, and tablet landscape:
     // Keep all 7 landmarks unclipped (exact 2x integer zoom on 1920x1080)

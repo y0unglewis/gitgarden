@@ -7,7 +7,7 @@ export interface LoadedHdAtlas {
 }
 
 /**
- * Decodes and caches the 5 modular HD sprite sheets with explicit ready/error state
+ * Decodes and caches the 8 modular HD sprite sheets with explicit ready/error state
  * and retry support.
  */
 export class HdAssetLoader {

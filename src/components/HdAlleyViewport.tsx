@@ -1,20 +1,23 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { InteractiveSpot } from "@/engine/scene-types";
 import { HdAssetLoader, type LoadedHdAtlas } from "@/hd/hd-loader";
 import { HD_WORLD_HEIGHT, HD_WORLD_WIDTH } from "@/hd/hd-registry";
-import { blitHdWorldToViewport, HdWorldRenderCache } from "@/hd/hd-renderer";
+import { blitHdWorldToViewport, HdWorldRenderCache, type HdVisibleRange } from "@/hd/hd-renderer";
 import type { HdSceneModel } from "@/hd/hd-scene";
 import {
   createInitialHdSimulation,
   HD_SIMULATION_CAPS,
   projectHdSimulationEntities,
+  reconcileHdSimulationTime,
   stepHdSimulation,
   type HdSimulationState,
 } from "@/hd/hd-simulation";
 import {
   canPanCamera,
   clampCamera,
+  hitTestInteractiveSpots,
   panCamera,
   setZoomCamera,
   stepZoomCamera,
@@ -24,25 +27,39 @@ import {
 interface HdAlleyViewportProps {
   scene: HdSceneModel;
   fixtureId: string;
+  localDate: string;
+  localHour: number;
   camera: CameraState;
   viewportW: number;
   viewportH: number;
   freezeClock?: boolean;
   onViewportResize: (width: number, height: number) => void;
   onCameraChange: (next: CameraState) => void;
+  onSelectInteractiveSpot?: (spotId: InteractiveSpot["id"]) => void;
 }
 
 type AssetLoadState = "loading" | "ready" | "error";
 
+function getVisibleRange(camera: CameraState, viewportW: number): HdVisibleRange {
+  const halfW = viewportW / Math.max(0.1, camera.zoom) / 2;
+  return {
+    minX: Math.max(0, camera.centerX - halfW),
+    maxX: Math.min(HD_WORLD_WIDTH, camera.centerX + halfW),
+  };
+}
+
 export function HdAlleyViewport({
   scene,
   fixtureId,
+  localDate,
+  localHour,
   camera,
   viewportW,
   viewportH,
   freezeClock = false,
   onViewportResize,
   onCameraChange,
+  onSelectInteractiveSpot,
 }: HdAlleyViewportProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -51,7 +68,9 @@ export function HdAlleyViewport({
   const cameraRef = useRef<CameraState>(camera);
   const viewportRef = useRef({ width: viewportW, height: viewportH });
   const sceneRef = useRef<HdSceneModel>(scene);
+  const timeRef = useRef({ localDate, localHour });
   const simRef = useRef<{ seed: number; state: HdSimulationState } | null>(null);
+  const hoveredSpotRef = useRef<InteractiveSpot | null>(null);
   const renderCountRef = useRef(0);
   const onCameraChangeRef = useRef(onCameraChange);
 
@@ -72,11 +91,30 @@ export function HdAlleyViewport({
   const [missingCount, setMissingCount] = useState(0);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [hoverSpotId, setHoverSpotId] = useState<string | null>(null);
 
   cameraRef.current = camera;
   viewportRef.current = { width: viewportW, height: viewportH };
   sceneRef.current = scene;
+  timeRef.current = { localDate, localHour };
   onCameraChangeRef.current = onCameraChange;
+
+  const updateCanvasMetrics = useCallback((sim: HdSimulationState, renderMs: number) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    canvas.dataset.npcCount = String(sim.npcs.length);
+    canvas.dataset.trafficCount = String(sim.traffic.length);
+    canvas.dataset.animalCount = String(sim.animals.length);
+    canvas.dataset.simElapsed = String(Math.round(sim.elapsedMs));
+    canvas.dataset.simFrozen = reducedMotion || freezeClock ? "true" : "false";
+    canvas.dataset.renderFrames = String(renderCountRef.current);
+    canvas.dataset.lastRenderMs = renderMs.toFixed(2);
+    canvas.dataset.ownerVisible = sim.residents.cafeOwner.present ? "true" : "false";
+    canvas.dataset.ownerAction = sim.residents.cafeOwner.action;
+    canvas.dataset.busGirlState = sim.residents.busStop.girlState;
+    canvas.dataset.busPhase = sim.residents.busStop.busPhase;
+    canvas.dataset.busX = String(Math.round(sim.residents.busStop.busX));
+  }, [reducedMotion, freezeClock]);
 
   const blitNow = useCallback(() => {
     const canvas = canvasRef.current;
@@ -103,8 +141,33 @@ export function HdAlleyViewport({
       height,
       dpr,
       sceneRef.current.lightingMode,
+      hoveredSpotRef.current,
     );
   }, []);
+
+  const paintCurrent = useCallback(
+    (sim: HdSimulationState, loaded: LoadedHdAtlas, useCulling = true) => {
+      const cache = cacheRef.current;
+      if (!cache) return;
+      const t0 = performance.now();
+      const range = useCulling
+        ? getVisibleRange(cameraRef.current, viewportRef.current.width)
+        : undefined;
+      cache.renderFrame(
+        sceneRef.current,
+        loaded,
+        sim.elapsedMs,
+        reducedMotion,
+        projectHdSimulationEntities(sim),
+        range,
+      );
+      blitNow();
+      const renderMs = performance.now() - t0;
+      renderCountRef.current += 1;
+      updateCanvasMetrics(sim, renderMs);
+    },
+    [blitNow, reducedMotion, updateCanvasMetrics],
+  );
 
   const applyLoadedAtlas = useCallback((loaded: LoadedHdAtlas) => {
     setAtlas(loaded);
@@ -177,47 +240,26 @@ export function HdAlleyViewport({
     return () => canvas.removeEventListener("wheel", onWheel);
   }, []);
 
-  // Preserve live HD simulation state across automatic lighting period changes
+  // Preserve live HD simulation state across automatic lighting period & resident hour changes
   useEffect(() => {
     if (!atlas) return;
     if (!cacheRef.current) {
       cacheRef.current = new HdWorldRenderCache();
     }
-    const cache = cacheRef.current;
 
     if (!simRef.current || simRef.current.seed !== sceneRef.current.seed) {
       simRef.current = {
         seed: sceneRef.current.seed,
-        state: createInitialHdSimulation(sceneRef.current),
+        state: createInitialHdSimulation(sceneRef.current, {
+          localDate: timeRef.current.localDate,
+          localHour: timeRef.current.localHour,
+          reducedMotion,
+        }),
       };
     }
 
     const sim = simRef.current.state;
-    const renderCurrent = () => {
-      const t0 = performance.now();
-      cache.renderFrame(
-        sceneRef.current,
-        atlas,
-        sim.elapsedMs,
-        reducedMotion,
-        projectHdSimulationEntities(sim),
-      );
-      blitNow();
-      const renderMs = performance.now() - t0;
-      renderCountRef.current += 1;
-      const canvas = canvasRef.current;
-      if (canvas) {
-        canvas.dataset.npcCount = String(sim.npcs.length);
-        canvas.dataset.trafficCount = String(sim.traffic.length);
-        canvas.dataset.animalCount = String(sim.animals.length);
-        canvas.dataset.simElapsed = String(Math.round(sim.elapsedMs));
-        canvas.dataset.simFrozen = reducedMotion || freezeClock ? "true" : "false";
-        canvas.dataset.renderFrames = String(renderCountRef.current);
-        canvas.dataset.lastRenderMs = renderMs.toFixed(2);
-      }
-    };
-
-    renderCurrent();
+    paintCurrent(sim, atlas, false);
 
     if (reducedMotion || freezeClock) {
       return () => {};
@@ -237,15 +279,15 @@ export function HdAlleyViewport({
       const rawDt = now - lastNow;
       lastNow = now;
       const clampedDt = Math.max(0, Math.min(rawDt, HD_SIMULATION_CAPS.MAX_DT_MS));
-      stepHdSimulation(sim, clampedDt);
-      renderCurrent();
+      stepHdSimulation(sim, clampedDt, sceneRef.current.cafeOpen);
+      paintCurrent(sim, atlas, true);
       rafId = window.requestAnimationFrame(tick);
     };
 
     const onVisibility = () => {
       if (!document.hidden && !stopped) {
         lastNow = performance.now();
-        renderCurrent();
+        paintCurrent(sim, atlas, true);
       }
     };
 
@@ -256,36 +298,31 @@ export function HdAlleyViewport({
       window.cancelAnimationFrame(rafId);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [scene.seed, atlas, reducedMotion, freezeClock, blitNow]);
+  }, [scene.seed, atlas, reducedMotion, freezeClock, paintCurrent]);
 
-  // Repaint immediately when lightingMode changes without restarting simulation
+  // Reconcile resident schedules (female café owner & bus-stop girl) without resetting simulation
   useEffect(() => {
     if (!atlas || !cacheRef.current || !simRef.current) return;
     const sim = simRef.current.state;
-    const t0 = performance.now();
-    cacheRef.current.renderFrame(
-      sceneRef.current,
-      atlas,
-      sim.elapsedMs,
+    reconcileHdSimulationTime(sim, sceneRef.current, localDate, localHour, {
+      isInitialLoad: false,
       reducedMotion,
-      projectHdSimulationEntities(sim),
-    );
-    blitNow();
-    const renderMs = performance.now() - t0;
-    renderCountRef.current += 1;
-    const canvas = canvasRef.current;
-    if (canvas) {
-      canvas.dataset.renderFrames = String(renderCountRef.current);
-      canvas.dataset.lastRenderMs = renderMs.toFixed(2);
-    }
-  }, [scene.lightingMode, atlas, reducedMotion, blitNow]);
+    });
+    paintCurrent(sim, atlas, true);
+  }, [localDate, localHour, scene.lightingMode, atlas, reducedMotion, paintCurrent]);
 
+  // Re-render visible slice cleanly whenever camera pans/zooms or viewport resizes
   useEffect(() => {
-    if (!atlas || !cacheRef.current) return;
-    blitNow();
-  }, [camera, viewportW, viewportH, atlas, blitNow]);
+    if (!atlas || !cacheRef.current || !simRef.current) return;
+    paintCurrent(simRef.current.state, atlas, true);
+  }, [camera, viewportW, viewportH, hoverSpotId, atlas, paintCurrent]);
 
   const pannable = canPanCamera(camera, viewportW, viewportH, HD_WORLD_WIDTH, HD_WORLD_HEIGHT);
+
+  const getLocalCoords = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  };
 
   const getTwoPointerDistance = () => {
     const pts = Array.from(activePointersRef.current.values());
@@ -304,6 +341,7 @@ export function HdAlleyViewport({
 
     if (activePointersRef.current.size === 2) {
       dragRef.current.active = false;
+      dragRef.current.moved = true;
       setIsDragging(false);
       const dist = getTwoPointerDistance();
       if (dist > 4) {
@@ -346,7 +384,26 @@ export function HdAlleyViewport({
       }
       return;
     }
-    if (!dragRef.current.active || dragRef.current.pointerId !== e.pointerId) return;
+
+    const local = getLocalCoords(e);
+    if (!dragRef.current.active || dragRef.current.pointerId !== e.pointerId) {
+      const hit = hitTestInteractiveSpots(
+        local.x,
+        local.y,
+        scene.interactiveSpots,
+        cameraRef.current,
+        viewportRef.current.width,
+        viewportRef.current.height,
+        HD_WORLD_WIDTH,
+        HD_WORLD_HEIGHT,
+      );
+      if (hit?.id !== hoveredSpotRef.current?.id) {
+        hoveredSpotRef.current = hit;
+        setHoverSpotId(hit?.id ?? null);
+      }
+      return;
+    }
+
     if (Math.hypot(e.clientX - dragRef.current.startX, e.clientY - dragRef.current.startY) >= 6) {
       dragRef.current.moved = true;
       setIsDragging(true);
@@ -369,7 +426,38 @@ export function HdAlleyViewport({
     );
   };
 
-  const handlePointerEnd = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    activePointersRef.current.delete(e.pointerId);
+    if (activePointersRef.current.size < 2) pinchRef.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    if (!dragRef.current.active || dragRef.current.pointerId !== e.pointerId) return;
+    const wasClick = !dragRef.current.moved;
+    dragRef.current.active = false;
+    dragRef.current.moved = false;
+    dragRef.current.pointerId = -1;
+    setIsDragging(false);
+
+    if (wasClick && onSelectInteractiveSpot) {
+      const local = getLocalCoords(e);
+      const hit = hitTestInteractiveSpots(
+        local.x,
+        local.y,
+        scene.interactiveSpots,
+        cameraRef.current,
+        viewportRef.current.width,
+        viewportRef.current.height,
+        HD_WORLD_WIDTH,
+        HD_WORLD_HEIGHT,
+      );
+      if (hit) {
+        onSelectInteractiveSpot(hit.id);
+      }
+    }
+  };
+
+  const handlePointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
     activePointersRef.current.delete(e.pointerId);
     if (activePointersRef.current.size < 2) pinchRef.current = null;
     if (dragRef.current.pointerId === e.pointerId) {
@@ -385,11 +473,11 @@ export function HdAlleyViewport({
 
   const bg =
     scene.lightingMode === "night"
-      ? "bg-[#141d38]"
+      ? "bg-[#0d162c]"
       : scene.lightingMode === "dusk"
-        ? "bg-[#296991]"
+        ? "bg-[#203d5e]"
         : scene.lightingMode === "dawn"
-          ? "bg-[#4b6b96]"
+          ? "bg-[#435d7f]"
           : "bg-[#5d9ec4]";
 
   return (
@@ -397,7 +485,7 @@ export function HdAlleyViewport({
       <canvas
         ref={canvasRef}
         role="img"
-        aria-label={`Experimental HD pixel-art Cà Phê Hẻm prototype at ${scene.lightingMode}: ${scene.moodCaption}`}
+        aria-label={`Experimental HD pixel-art Vietnamese neighborhood at ${scene.lightingMode}: ${scene.moodCaption}. Includes Komorebi bookshop, grocery, Residence No. 17, Cà Phê Hẻm, Bánh Mì cart, repair shop, Hẻm 18, HCMUTE entrance, and bus stop.`}
         data-testid="alley-canvas"
         data-art-mode="hd"
         data-fixture={fixtureId}
@@ -412,10 +500,20 @@ export function HdAlleyViewport({
         data-center-y={camera.centerY.toFixed(1)}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerEnd}
-        onPointerCancel={handlePointerEnd}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
+        onPointerLeave={() => {
+          hoveredSpotRef.current = null;
+          setHoverSpotId(null);
+        }}
         className={`pixel-canvas block h-full w-full ${
-          pannable ? (isDragging ? "cursor-grabbing" : "cursor-grab") : "cursor-default"
+          hoverSpotId
+            ? "cursor-pointer"
+            : pannable
+              ? isDragging
+                ? "cursor-grabbing"
+                : "cursor-grab"
+              : "cursor-default"
         }`}
       />
       {assetState === "loading" && !atlas && (
@@ -423,7 +521,7 @@ export function HdAlleyViewport({
           data-testid="asset-loading-banner"
           className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#1c2330]/80 text-xs font-mono uppercase tracking-widest text-[#f3ecdf]"
         >
-          Loading HD Cà Phê Hẻm...
+          Loading HD Neighborhood...
         </div>
       )}
       {assetState === "error" && (

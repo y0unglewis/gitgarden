@@ -55,7 +55,10 @@ export function renderHdSky(ctx: CanvasRenderingContext2D, mode: LightingMode): 
     }
     drawAnimeCloud(ctx, 180, 118, 160, "#fffdf5", "#f4f1e8", "#cfe0e6");
     drawAnimeCloud(ctx, 560, 92, 210, "#fffdf5", "#f4f1e8", "#cfe0e6");
-    drawAnimeCloud(ctx, 1030, 110, 174, "#fffdf5", "#f4f1e8", "#cfe0e6");
+    drawAnimeCloud(ctx, 1080, 110, 174, "#fffdf5", "#f4f1e8", "#cfe0e6");
+    drawAnimeCloud(ctx, 1540, 88, 224, "#fffdf5", "#f4f1e8", "#cfe0e6");
+    drawAnimeCloud(ctx, 2040, 116, 186, "#fffdf5", "#f4f1e8", "#cfe0e6");
+    drawAnimeCloud(ctx, 2410, 94, 170, "#fffdf5", "#f4f1e8", "#cfe0e6");
     return;
   }
 
@@ -73,7 +76,9 @@ export function renderHdSky(ctx: CanvasRenderingContext2D, mode: LightingMode): 
     }
     drawAnimeCloud(ctx, 210, 126, 170, "#ffefe0", "#f4cbb2", "#c8a1a8");
     drawAnimeCloud(ctx, 640, 102, 224, "#ffefe0", "#f4cbb2", "#c8a1a8");
-    drawAnimeCloud(ctx, 1080, 124, 164, "#ffefe0", "#f4cbb2", "#c8a1a8");
+    drawAnimeCloud(ctx, 1160, 124, 164, "#ffefe0", "#f4cbb2", "#c8a1a8");
+    drawAnimeCloud(ctx, 1660, 104, 216, "#ffefe0", "#f4cbb2", "#c8a1a8");
+    drawAnimeCloud(ctx, 2180, 122, 192, "#ffefe0", "#f4cbb2", "#c8a1a8");
     return;
   }
 
@@ -94,10 +99,13 @@ export function renderHdSky(ctx: CanvasRenderingContext2D, mode: LightingMode): 
     drawAnimeCloud(ctx, 160, 134, 176, "#ffd8a6", "#f29d92", "#915f86");
     drawAnimeCloud(ctx, 520, 110, 240, "#ffd8a6", "#f29d92", "#915f86");
     drawAnimeCloud(ctx, 970, 96, 198, "#ffd8a6", "#f29d92", "#915f86");
-    drawAnimeCloud(ctx, 1220, 150, 148, "#ffd8a6", "#f29d92", "#915f86");
+    drawAnimeCloud(ctx, 1360, 142, 168, "#ffd8a6", "#f29d92", "#915f86");
+    drawAnimeCloud(ctx, 1780, 106, 226, "#ffd8a6", "#f29d92", "#915f86");
+    drawAnimeCloud(ctx, 2240, 128, 190, "#ffd8a6", "#f29d92", "#915f86");
 
     const earlyStars: Array<[number, number]> = [
-      [140, 44], [380, 32], [680, 28], [940, 42], [1190, 26], [1370, 54],
+      [140, 44], [380, 32], [680, 28], [940, 42], [1190, 26], [1480, 54],
+      [1760, 30], [2060, 44], [2340, 28], [2560, 52],
     ];
     for (const [sx, sy] of earlyStars) {
       ctx.fillStyle = "#fff1cf";
@@ -118,15 +126,16 @@ export function renderHdSky(ctx: CanvasRenderingContext2D, mode: LightingMode): 
     ctx.fillRect(0, y, HD_WORLD_WIDTH, h);
   }
   ctx.fillStyle = "#faeec8";
-  ctx.fillRect(1140, 58, 28, 28);
-  ctx.fillRect(1134, 64, 40, 16);
-  ctx.fillRect(1146, 52, 16, 40);
+  ctx.fillRect(2160, 58, 28, 28);
+  ctx.fillRect(2154, 64, 40, 16);
+  ctx.fillRect(2166, 52, 16, 40);
   ctx.fillStyle = "#141d38";
-  ctx.fillRect(1152, 50, 24, 30);
+  ctx.fillRect(2172, 50, 24, 30);
 
   const stars: Array<[number, number]> = [
     [82, 42], [190, 88], [286, 36], [420, 74], [540, 28], [670, 92],
-    [790, 46], [890, 68], [980, 34], [1260, 44], [1340, 96], [1390, 52],
+    [790, 46], [890, 68], [980, 34], [1260, 44], [1340, 96], [1490, 52],
+    [1640, 32], [1780, 78], [1920, 40], [2040, 88], [2290, 38], [2440, 72], [2580, 44],
   ];
   for (let i = 0; i < stars.length; i++) {
     const [sx, sy] = stars[i]!;
@@ -234,10 +243,12 @@ export function renderHdStaticGroundLighting(
   ctx.fillRect(0, HD_BUILDING_LINE_Y + 10, HD_WORLD_WIDTH, 14);
   if (lightingMode === "day") {
     ctx.fillStyle = "rgba(255, 246, 214, 0.14)";
-    ctx.fillRect(490, 594, 48, 12);
-    ctx.fillRect(584, 616, 62, 10);
-    ctx.fillRect(838, 602, 54, 12);
-    ctx.fillRect(942, 624, 42, 10);
+    for (const [px, py, pw] of [
+      [140, 598, 52], [410, 610, 48], [680, 594, 46], [890, 616, 62],
+      [1138, 602, 54], [1390, 612, 48], [1960, 608, 68], [2410, 612, 56],
+    ] as const) {
+      ctx.fillRect(px, py, pw, 12);
+    }
     ctx.fillStyle = "rgba(255, 242, 212, 0.04)";
     ctx.fillRect(0, 0, HD_WORLD_WIDTH, HD_WORLD_HEIGHT);
   }

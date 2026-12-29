@@ -1,4 +1,4 @@
-import type { LightingMode, OverheadWire } from "@/engine/scene-types";
+import type { InteractiveSpot, LightingMode, OverheadWire } from "@/engine/scene-types";
 import { computeDrawRect, type CameraState } from "@/renderer/camera";
 import {
   renderHdLightingPass,
@@ -18,6 +18,11 @@ import {
   type HdSpriteId,
 } from "./hd-registry";
 import { sortHdEntities, type HdSceneEntity, type HdSceneModel } from "./hd-scene";
+
+export interface HdVisibleRange {
+  minX: number;
+  maxX: number;
+}
 
 function getFrame(entity: HdSceneEntity, elapsedMs: number, reducedMotion: boolean): number {
   const meta = getHdSpriteMeta(entity.spriteId);
@@ -49,7 +54,6 @@ function drawHdSprite(
   const dx = Math.round(entity.x - meta.anchorX);
   const dy = Math.round(entity.y - meta.anchorY);
 
-  // Subtle grounded contact shadow beneath standing props, characters, vehicles, and animals
   if (
     entity.renderPass === "ySorted" &&
     (entity.category === "character" ||
@@ -57,7 +61,10 @@ function drawHdSprite(
       entity.category === "animal" ||
       entity.spriteId === "hd_steel_table" ||
       entity.spriteId === "hd_banhmi_cart_open" ||
-      entity.spriteId === "hd_banhmi_cart_closed")
+      entity.spriteId === "hd_banhmi_cart_closed") &&
+    entity.spriteId !== "hd_bus_girl_phone" &&
+    entity.spriteId !== "hd_bus_girl_read" &&
+    entity.spriteId !== "hd_lifestyle_komorebi_reader"
   ) {
     const sw = Math.max(20, Math.round(meta.w * 0.72));
     ctx.fillStyle = "rgba(38, 24, 42, 0.24)";
@@ -94,6 +101,7 @@ function drawTiledGround(ctx: CanvasRenderingContext2D, atlas: LoadedHdAtlas): v
   const curbMeta = getHdSpriteMeta("hd_curb_strip");
   const drainMeta = getHdSpriteMeta("hd_drain_grate");
   const roadMeta = getHdSpriteMeta("hd_road_tile");
+  const busBayMeta = getHdSpriteMeta("hd_bus_bay_marking");
 
   if (!groundSheet) {
     ctx.fillStyle = "#c9a89d";
@@ -103,7 +111,6 @@ function drawTiledGround(ctx: CanvasRenderingContext2D, atlas: LoadedHdAtlas): v
     return;
   }
 
-  // Seamless Saigon pink-ochre terrazzo sidewalk
   for (let x = 0; x < HD_WORLD_WIDTH; x += swMeta.w) {
     ctx.drawImage(
       groundSheet,
@@ -118,7 +125,6 @@ function drawTiledGround(ctx: CanvasRenderingContext2D, atlas: LoadedHdAtlas): v
     );
   }
 
-  // Stone curb strip separating sidewalk and asphalt roadway
   for (let x = 0; x < HD_WORLD_WIDTH; x += curbMeta.w) {
     ctx.drawImage(
       groundSheet,
@@ -133,7 +139,6 @@ function drawTiledGround(ctx: CanvasRenderingContext2D, atlas: LoadedHdAtlas): v
     );
   }
 
-  // Weathered asphalt street with dashed white center divider
   for (let x = 0; x < HD_WORLD_WIDTH; x += roadMeta.w) {
     ctx.drawImage(
       groundSheet,
@@ -148,8 +153,20 @@ function drawTiledGround(ctx: CanvasRenderingContext2D, atlas: LoadedHdAtlas): v
     );
   }
 
-  // Drainage grates tucked neatly into the curb gutter
-  for (const gx of [210, 610, 1020, 1340]) {
+  // Painted yellow Saigon curbside bus-stop bay marking near HCMUTE bus shelter
+  ctx.drawImage(
+    groundSheet,
+    busBayMeta.x,
+    busBayMeta.y,
+    busBayMeta.w,
+    busBayMeta.h,
+    2308,
+    HD_ROADWAY_MIN_Y + 2,
+    busBayMeta.w,
+    busBayMeta.h,
+  );
+
+  for (const gx of [210, 610, 910, 1280, 1620, 1980, 2290, 2600]) {
     ctx.drawImage(
       groundSheet,
       drainMeta.x,
@@ -180,13 +197,18 @@ function drawStaticHdBase(
     }
   }
 
-  // Subtle shaded masonry alley backdrop behind gaps between townhouses (`y=462..562`)
-  ctx.fillStyle = "#5c524c";
-  ctx.fillRect(0, 462, HD_WORLD_WIDTH, HD_BUILDING_LINE_Y - 462);
-  ctx.fillStyle = "#473f3b";
-  ctx.fillRect(0, 496, HD_WORLD_WIDTH, 4);
-  ctx.fillStyle = "#3f3834";
+  // Subtle low Saigon plaster perimeter wall behind gaps (exposes skyline greenery above)
+  ctx.fillStyle = "#b8a694";
+  ctx.fillRect(0, 506, HD_WORLD_WIDTH, HD_BUILDING_LINE_Y - 506);
+  ctx.fillStyle = "#8a7a6c";
+  ctx.fillRect(0, 504, HD_WORLD_WIDTH, 5);
+  ctx.fillStyle = "#9c8b7a";
   ctx.fillRect(0, 540, HD_WORLD_WIDTH, HD_BUILDING_LINE_Y - 540);
+  // Subtle recessed pillar bands for visual texture
+  ctx.fillStyle = "#a29180";
+  for (let px = 0; px < HD_WORLD_WIDTH; px += 120) {
+    ctx.fillRect(px, 509, 10, HD_BUILDING_LINE_Y - 509);
+  }
 
   drawTiledGround(ctx, atlas);
   renderHdStaticGroundLighting(ctx, scene.lightingMode);
@@ -202,8 +224,7 @@ const WIRES_TOP_Y = 260;
 const WIRES_HEIGHT = 180;
 
 /**
- * Offscreen 1440x810 layer cache for the experimental HD Cà Phê Hẻm prototype.
- * Caches static base, overhead wires, and local radial lightmap to eliminate per-frame gradient & pixel-loop overhead.
+ * Offscreen 2688x810 layer cache with horizontal viewport culling for the Phase 2.1B HD neighborhood.
  */
 export class HdWorldRenderCache {
   public readonly staticCanvas: HTMLCanvasElement;
@@ -248,6 +269,7 @@ export class HdWorldRenderCache {
     elapsedMs: number,
     reducedMotion: boolean,
     dynamicEntities: readonly HdSceneEntity[] = [],
+    visibleRange?: HdVisibleRange,
   ): void {
     if (this.cachedSceneRef !== scene) {
       this.staticYSorted = scene.entities.filter((e) => e.renderPass === "ySorted");
@@ -273,31 +295,47 @@ export class HdWorldRenderCache {
       this.wiresKey = wKey;
     }
 
-    const ctx = this.frameCtx;
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(this.staticCanvas, 0, 0);
+    const clipMin = visibleRange ? Math.max(0, Math.floor(visibleRange.minX) - 64) : 0;
+    const clipMax = visibleRange
+      ? Math.min(HD_WORLD_WIDTH, Math.ceil(visibleRange.maxX) + 64)
+      : HD_WORLD_WIDTH;
+    const clipW = Math.max(1, clipMax - clipMin);
+    const cullMin = clipMin - 180;
+    const cullMax = clipMax + 180;
 
-    // Depth-sorted props, barista (behind single counter), seated customers, walkers, vehicles, animals
-    const ySorted = sortHdEntities([...this.staticYSorted, ...dynamicEntities.filter((e) => e.renderPass === "ySorted")]);
+    const ctx = this.frameCtx;
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.beginPath();
+    ctx.rect(clipMin, 0, clipW, HD_WORLD_HEIGHT);
+    ctx.clip();
+
+    ctx.drawImage(this.staticCanvas, clipMin, 0, clipW, HD_WORLD_HEIGHT, clipMin, 0, clipW, HD_WORLD_HEIGHT);
+
+    const visibleStatic = this.staticYSorted.filter((e) => e.x >= cullMin && e.x <= cullMax);
+    const visibleDynamic = dynamicEntities.filter(
+      (e) => e.renderPass === "ySorted" && e.x >= cullMin && e.x <= cullMax,
+    );
+    const ySorted = sortHdEntities([...visibleStatic, ...visibleDynamic]);
     for (const entity of ySorted) {
       drawHdSprite(ctx, entity, atlas, elapsedMs, reducedMotion);
     }
 
-    // Cached overhead wires & falling bougainvillea petals
-    ctx.drawImage(this.wiresCanvas, 0, WIRES_TOP_Y);
+    ctx.drawImage(this.wiresCanvas, clipMin, 0, clipW, WIRES_HEIGHT, clipMin, WIRES_TOP_Y, clipW, WIRES_HEIGHT);
     for (const entity of dynamicEntities) {
-      if (entity.renderPass === "overhead") {
+      if (entity.renderPass === "overhead" && entity.x >= cullMin && entity.x <= cullMax) {
         drawHdSprite(ctx, entity, atlas, elapsedMs, reducedMotion);
       }
     }
 
-    // Foreground tropical foliage corners
     for (const entity of this.foregroundEntities) {
-      drawHdSprite(ctx, entity, atlas, elapsedMs, reducedMotion);
+      if (entity.x >= cullMin && entity.x <= cullMax) {
+        drawHdSprite(ctx, entity, atlas, elapsedMs, reducedMotion);
+      }
     }
 
-    // Cached 4-period lighting pass (ambient + single lightmap screen blit)
     renderHdLightingPass(ctx, scene, elapsedMs, reducedMotion, this.lightMapCanvas);
+    ctx.restore();
   }
 }
 
@@ -309,6 +347,7 @@ export function blitHdWorldToViewport(
   viewportH: number,
   dpr: number,
   lightingMode: LightingMode,
+  hoveredSpot?: InteractiveSpot | null,
 ): void {
   viewportCtx.save();
   viewportCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -316,11 +355,11 @@ export function blitHdWorldToViewport(
 
   viewportCtx.fillStyle =
     lightingMode === "night"
-      ? "#141d38"
+      ? "#0d162c"
       : lightingMode === "dusk"
-        ? "#296991"
+        ? "#203d5e"
         : lightingMode === "dawn"
-          ? "#4b6b96"
+          ? "#435d7f"
           : "#5d9ec4";
   viewportCtx.fillRect(0, 0, viewportW, viewportH);
 
@@ -328,9 +367,9 @@ export function blitHdWorldToViewport(
   if (rect.y + rect.height < viewportH) {
     viewportCtx.fillStyle =
       lightingMode === "night"
-        ? "#1f2436"
+        ? "#181e30"
         : lightingMode === "dusk"
-          ? "#3b2c3a"
+          ? "#342736"
           : "#554c54";
     viewportCtx.fillRect(0, rect.y + rect.height, viewportW, viewportH - (rect.y + rect.height));
   }
@@ -346,6 +385,16 @@ export function blitHdWorldToViewport(
     rect.width,
     rect.height,
   );
+
+  if (hoveredSpot) {
+    const sx = Math.round(rect.x + hoveredSpot.x * camera.zoom);
+    const sy = Math.round(rect.y + hoveredSpot.y * camera.zoom);
+    const sw = Math.round(hoveredSpot.width * camera.zoom);
+    const sh = Math.round(hoveredSpot.height * camera.zoom);
+    viewportCtx.strokeStyle = "#ffe6a6";
+    viewportCtx.lineWidth = 2;
+    viewportCtx.strokeRect(sx, sy, sw, sh);
+  }
   viewportCtx.restore();
 }
 

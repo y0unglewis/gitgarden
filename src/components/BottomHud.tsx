@@ -1,9 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import type { DemoFixtureId } from "@/domain/activity/fixtures";
 import { DEMO_FIXTURES } from "@/domain/activity/fixtures";
 import type { ActivityProfile } from "@/domain/activity/schema";
+import type { HdFocusPresetId } from "@/domain/preview-params";
 import type { AlleySceneModel, LightingMode } from "@/engine/scene-types";
+import { HD_LANDMARK_PRESETS } from "@/hd/hd-scene";
 import type { CameraState } from "@/renderer/camera";
 
 interface BottomHudProps {
@@ -15,6 +18,8 @@ interface BottomHudProps {
   summaryOpen: boolean;
   fixturesOpen: boolean;
   githubLoading?: boolean;
+  isHdPreview?: boolean;
+  onJumpToLandmark?: (id: HdFocusPresetId) => void;
   onToggleSummary: () => void;
   onToggleFixtures: () => void;
   onSelectFixture: (id: DemoFixtureId) => void;
@@ -35,6 +40,8 @@ export function BottomHud({
   summaryOpen,
   fixturesOpen,
   githubLoading = false,
+  isHdPreview = false,
+  onJumpToLandmark,
   onToggleSummary,
   onToggleFixtures,
   onSelectFixture,
@@ -46,6 +53,7 @@ export function BottomHud({
   onReset,
 }: BottomHudProps) {
   const isNight = lightingMode === "night" || lightingMode === "dusk";
+  const [spotsOpen, setSpotsOpen] = useState(false);
   const isUnavailable = activity.availability === "unavailable";
   const isLive = !activity.isDemoData;
   const surface = isNight ? "hud-night" : "hud-day";
@@ -272,14 +280,48 @@ export function BottomHud({
         </div>
       </div>
 
-      {/* Bottom Right: Compact Touch-Friendly Camera Controls */}
-      <div
-        role="group"
-        aria-label="Camera controls"
-        data-testid="camera-controls"
-        className={`pointer-events-auto flex w-fit items-center gap-1 self-end rounded-sm border p-1 ${surface}`}
-      >
-        <button
+      {/* Bottom Right: Compact Touch-Friendly Camera Controls + optional HD Landmark Jumps */}
+      <div className="pointer-events-auto flex flex-col items-end gap-1.5 self-end">
+        {isHdPreview && spotsOpen && onJumpToLandmark && (
+          <div
+            role="region"
+            aria-label="HD landmark jump menu"
+            data-testid="hd-spots-panel"
+            className={`flex max-w-[min(100vw-20px,360px)] flex-wrap justify-end gap-1 rounded-sm border p-1.5 ${surface}`}
+          >
+            {(Object.keys(HD_LANDMARK_PRESETS) as HdFocusPresetId[]).map((id) => (
+              <button
+                key={id}
+                type="button"
+                data-testid={`hd-spot-${id}`}
+                onClick={() => onJumpToLandmark(id)}
+                className={`min-h-[30px] sm:min-h-[26px] rounded-sm border px-2 py-0.5 text-[11px] font-medium transition-colors ${btnIdle}`}
+              >
+                {HD_LANDMARK_PRESETS[id].label}
+              </button>
+            ))}
+          </div>
+        )}
+        <div
+          role="group"
+          aria-label="Camera controls"
+          data-testid="camera-controls"
+          className={`flex w-fit items-center gap-1 rounded-sm border p-1 ${surface}`}
+        >
+          {isHdPreview && onJumpToLandmark && (
+            <button
+              type="button"
+              data-testid="hd-spots-toggle"
+              aria-expanded={spotsOpen}
+              onClick={() => setSpotsOpen((prev) => !prev)}
+              className={`h-9 sm:h-7 rounded-sm border px-2 text-[11px] font-medium transition-colors ${
+                spotsOpen ? btnActive : btnIdle
+              }`}
+            >
+              Spots
+            </button>
+          )}
+          <button
           type="button"
           data-testid="camera-zoom-out"
           aria-label="Zoom out"
@@ -321,6 +363,7 @@ export function BottomHud({
         >
           Reset
         </button>
+        </div>
       </div>
     </div>
   );

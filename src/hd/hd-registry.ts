@@ -1,7 +1,7 @@
 import { z } from "zod";
 import manifest from "../../scripts/hd-pixel-art/hd-manifest.json";
 
-export const HD_WORLD_WIDTH = 1440;
+export const HD_WORLD_WIDTH = 2688;
 export const HD_WORLD_HEIGHT = 810;
 export const HD_BUILDING_LINE_Y = 562;
 export const HD_SIDEWALK_MAX_Y = 660;
@@ -11,8 +11,11 @@ export const HD_ROADWAY_MIN_Y = 682;
 export const HdSheetIdSchema = z.enum([
   "hdSkyline",
   "hdCafeArch",
+  "hdLeftArch",
+  "hdRightArch",
   "hdProps",
   "hdCharacters",
+  "hdWardrobe",
   "hdGroundFg",
 ]);
 export type HdSheetId = z.infer<typeof HdSheetIdSchema>;

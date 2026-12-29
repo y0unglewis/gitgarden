@@ -7,7 +7,7 @@ GitHem là dự án creative coding tái hiện hoạt động đóng góp GitHu
 
 GitHem không phải công cụ chấm điểm năng suất hay trò chơi cày cuốc. Mục tiêu của dự án là một góc phố tĩnh lặng, ấm áp để ngắm nhìn.
 
-> **Lưu ý dữ liệu demo:** Phiên bản hiện tại (Phase 1.4) chỉ sử dụng bộ dữ liệu minh họa (demo fixtures) xác định trước. Ánh sáng và biến thể ngày đã tự động theo giờ địa phương và múi giờ người dùng chọn, nhưng chưa tích hợp GitHub API trực tiếp và chưa có nhật ký lịch sử đầy đủ.
+> **Lưu ý dữ liệu (Phase 2.0):** Khi chưa nhập tên người dùng, GitHem hiển thị bộ dữ liệu minh họa (**Demo Data**). Khi nhập một GitHub username công khai (hoặc mở liên kết `?user=<username>`), ứng dụng gọi Cloudflare Pages Function `GET /api/github/contributions?username=<login>` để lấy dữ liệu đóng góp công khai từ GitHub GraphQL API thông qua biến môi trường `GITHUB_TOKEN` phía server. Nhánh này chưa tự động triển khai lên bản production đang chạy (`https://githem.pages.dev`).
 >
 > **Tuyên bố miễn trừ trách nhiệm:** GitHem là dự án sáng tạo độc lập và không trực thuộc, không được bảo trợ hay đại diện cho HCMUTE.
 
@@ -23,7 +23,38 @@ GitHem không phải công cụ chấm điểm năng suất hay trò chơi cày 
 - **Hẻm 18** - Con hẻm phụ hút sâu theo phối cảnh ba phần tư với dây phơi, đèn tường và mèo mướp nghỉ ngơi.
 - **Khuôn viên HCMUTE (tái hiện nghệ thuật)** - Tòa kính xanh ngọc, cột trắng, một biển `HCMUTE` duy nhất trên mặt đứng chính, cổng vòm gắn huy hiệu cách điệu, lối đi mở thấy hàng cây sân trong, chốt bảo vệ kèm barie, bảng tin trường, cột cờ và bãi xe đạp. Trang phục sinh viên lấy cảm hứng từ bảng màu xanh - trắng và không khẳng định là đồng phục chính thức.
 
-## Kiến trúc và tính năng đã triển khai (Phase 1.4)
+## Kiến trúc tích hợp GitHub trực tiếp (Phase 2.0)
+
+- **Luồng dữ liệu:**
+  `GitHub GraphQL API -> Cloudflare Pages Function (functions/api/github/contributions.ts) -> Chuẩn hóa lịch đóng góp (src/domain/github/normalize.ts) -> ActivityProfile -> Alley Scene Engine -> Canvas 2D Renderer`
+- **Điểm cuối API cùng origin:** `GET /api/github/contributions?username=<login>`
+  - Giữ nguyên cấu hình static export của Next.js (`output: "export"`).
+  - Xác thực username theo quy tắc GitHub (1-39 ký tự chữ/số/gạch ngang đơn, không ở đầu/cuối), chuẩn hóa chữ thường cho cache key.
+  - Gọi cố định `https://api.github.com/graphql` với timeout `8s`, chỉ yêu cầu: `login`, `name`, `avatarUrl`, `contributionCalendar` (tổng đóng góp và các ngày trong năm qua), `rateLimit`.
+  - Trạng thái phản hồi phân biệt rõ: `ok` (bao gồm cả lịch trống `isEmptyHistory: true`), `invalid_username` (400), `not_found` (404), `rate_limited` (429), `upstream_error` (502/504), `config_unavailable` (503). Không bao giờ biến dữ liệu lỗi thành `0` đóng góp, và không lộ token hay lỗi thô từ upstream.
+- **Biến môi trường phía server (không bao giờ đưa xuống client):**
+  - `GITHUB_TOKEN`: Personal Access Token quyền tối thiểu phía server (GitHub GraphQL API bắt buộc xác thực ngay cả với dữ liệu công khai).
+- **Chính sách cache và giới hạn tần suất:**
+  - Thành công (`200`): cache tươi `30 phút` (`s-maxage=1800`), lưu dự phòng stale tối đa `24 giờ` khi upstream gặp lỗi tạm thời (được gắn nhãn `Stale` rõ ràng trên UI).
+  - Không tìm thấy (`404`): negative cache ngắn `5 phút` (`s-maxage=300`).
+  - Lỗi tạm thời / thiếu cấu hình: `Cache-Control: no-store`.
+  - Gộp request trùng lặp đang chạy (`InFlightCoalescer`) và giới hạn burst (`20` cache miss/IP/phút) **trong phạm vi từng isolate**. **Giới hạn nền tảng:** `caches.default` và bộ giới hạn trong bộ nhớ chỉ áp dụng cục bộ theo từng datacenter/isolate của Cloudflare, không phải rate limiting hay cache đồng bộ toàn cầu.
+- **Giới hạn dữ liệu GitHub công khai:**
+  - Chỉ phản ánh **contributions công khai** (không phải commit count, không gồm repo private, không có thời lượng code hay timestamp từng commit).
+  - Giữ nguyên ngày gốc của GitHub contribution calendar; múi giờ thiết bị/người dùng chỉ dùng cho ánh sáng theo giờ và biến thể ngày (`dailyEnvSeed`).
+- **Quy tắc ánh xạ hoạt động -> khu phố (`DEFAULT_ACTIVITY_THRESHOLDS`):**
+
+| Tier | Đóng góp 14 ngày gần nhất | Chuỗi hiện tại >= 14 ngày | Cà Phê Hẻm & Ghế | Xe đỗ lề | Khách NPC & SV HCMUTE | Giao thông | Residence 17 (Dusk/Night) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `quiet` | `0` | Không | Đóng cửa, ghế xếp gọn | 1 xe đạp | 2 khách dạo, 0 SV (thú cưng vẫn hoạt động) | 1 | Tắt đèn |
+| `low` | `1-12` | +1 khách, đèn/hoa chuỗi | 2 cụm bàn, 1-2 khách ngồi | 2 xe | 4 khách (`5` nếu streak >= 14d), 1 SV | 1 | Sáng đèn |
+| `medium` | `13-35` | +1 khách, đèn/hoa chuỗi | 3 cụm bàn, 3-4 khách ngồi | 4 xe | 7 khách (`8` nếu streak >= 14d), 2 SV | 2 | Sáng đèn |
+| `high` | `36+` (bão hòa) | Đèn/hoa chuỗi | 5 cụm bàn, tối đa 7 khách ngồi | 6 xe | 10 khách (`11` nếu streak >= 14d), 3 SV | 3 | Sáng đèn |
+| `unavailable` | `null` | Không | Quán mở hờ, 2 bàn trống | 1 xe đạp | 5 khách, 2 SV (trạng thái chờ trung tính) | 2 | Tắt đèn |
+
+- **Chế độ Demo vs Live:** Không có `?user=` -> hiển thị nhãn `Demo Data` và nút `Scenarios`. Khi tải dữ liệu GitHub thật -> ẩn `Demo Data` và `Scenarios`, hiện `@username`, các chỉ số đóng góp thực tế (`14d Contribs`, `Past Year`, `Streak`, `Best`), thời gian cập nhật, nút `Copy Link`, `Refresh` và nút `Demo` để quay lại.
+
+## Kiến trúc nền tảng đã triển khai (Phase 1.4 - 2.0)
 
 - **Ánh sáng tự động theo giờ địa phương (`src/domain/time/local-time.ts`):**
   - Module thuần TypeScript dùng native `Intl.DateTimeFormat`, hỗ trợ múi giờ thiết bị mặc định, múi giờ IANA tùy chọn, đồng hồ có thể chèn cho kiểm thử, xử lý DST, múi giờ lệch nửa giờ (`+05:30`) và phần tư giờ (`+05:45`).
@@ -54,7 +85,7 @@ GitHem không phải công cụ chấm điểm năng suất hay trò chơi cày 
 ## Quyết định kỹ thuật và lộ trình
 
 - **Quyết định kỹ thuật:** Native Canvas 2D + `WorldRenderCache` lưu nền tĩnh; font chữ tự lưu trữ SIL OFL-1.1; seed biến thể hàng ngày tách biệt bố cục cố định (`src/engine/seed.ts`); ảnh snapshot visual regression chỉ chụp `<canvas>` với thời gian ghim cố định (`?freezeClock=1&time=...&tz=UTC`).
-- **Chưa triển khai / trì hoãn:** GitHub API trực tiếp, xác thực, cơ sở dữ liệu, trang nhật ký lịch sử đầy đủ (Phase 2.1), thời tiết, lễ hội, âm thanh, widget di động, xuất ảnh PNG/README, nâng cấp `zod` v4 (sẽ xử lý trước khi nhận dữ liệu GitHub trực tiếp), và triển khai công khai.
+- **Chưa triển khai / trì hoãn:** Xác thực/GitHub OAuth, cơ sở dữ liệu người dùng, trang nhật ký lịch sử đầy đủ (Phase 2.1), thời tiết, lễ hội, âm thanh, widget di động, xuất ảnh PNG/README, bảng xếp hạng/gamification và triển khai production cho Phase 2.0.
 
 ## Quản lý bản quyền, font và tài sản
 
@@ -83,7 +114,7 @@ pnpm run lint
 pnpm run typecheck
 pnpm run test:unit
 pnpm run build          # Xuất static export ra thư mục out/
-pnpm run test:e2e       # Kiểm thử Playwright trực tiếp trên out/ qua scripts/serve-static.mjs
+pnpm run test:e2e       # Kiểm thử Playwright trực tiếp trên out/ + API handler mock qua scripts/serve-static.ts
 ```
 
 ## Ghi nhận

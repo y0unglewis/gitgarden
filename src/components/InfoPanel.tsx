@@ -165,11 +165,12 @@ export function InfoPanel({
 
       <div className="mt-3 border-t border-current/15 pt-2.5 text-[11px] space-y-1.5">
         <p className={muted}>
-          Demo mode (Phase 1.4): lighting and daily scene variation update automatically at each
-          local hour boundary for your selected timezone (Dawn 05-06, Day 07-16, Dusk 17-18,
-          Night 19-04, without minute polling). Activity fixtures, NPCs, road traffic, and animals
-          remain deterministic demo data; live GitHub integration and historical diary are not
-          implemented yet.
+          Phase 2.0: enter any public GitHub username in the top bar to generate a neighborhood from
+          that account&apos;s public contribution calendar (contributions, not commit counts) via
+          <code className="font-mono text-[10px]"> /api/github/contributions</code>. Without a
+          username, GitHem shows clearly labeled deterministic demo data. Lighting and daily scene
+          variation update automatically at each local hour boundary (Dawn 05-06, Day 07-16,
+          Dusk 17-18, Night 19-04).
         </p>
         <p data-testid="hcmute-disclaimer" className={muted}>
           Disclaimer: GitHem is an independent creative project and is not affiliated with or

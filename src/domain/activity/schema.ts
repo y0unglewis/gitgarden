@@ -9,7 +9,7 @@ export type DailyContribution = z.infer<typeof DailyContributionSchema>;
 export const ActivityAvailabilitySchema = z.enum(["available", "unavailable"]);
 export type ActivityAvailability = z.infer<typeof ActivityAvailabilitySchema>;
 
-export const ActivitySourceSchema = z.enum(["demo-fixture"]);
+export const ActivitySourceSchema = z.enum(["demo-fixture", "github-live"]);
 export type ActivitySource = z.infer<typeof ActivitySourceSchema>;
 
 /**
@@ -22,17 +22,36 @@ export const ActivityProfileSchema = z
     label: z.string().min(1),
     shortLabel: z.string().min(1),
     username: z.string().min(1).max(39),
+    displayName: z.string().nullable().optional(),
+    avatarUrl: z.string().url().nullable().optional(),
     recentContributionCount: z.number().int().min(0).nullable(),
+    totalPeriodContributions: z.number().int().min(0).optional(),
+    periodStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    periodEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     currentStreakDays: z.number().int().min(0).nullable(),
     longestStreakDays: z.number().int().min(0).nullable(),
-    recentDailyContributions: z.array(DailyContributionSchema),
+    recentDailyContributions: z.array(DailyContributionSchema).max(371),
     availability: ActivityAvailabilitySchema,
     source: ActivitySourceSchema,
-    isDemoData: z.literal(true),
-    referenceTimestamp: z.string().datetime(),
+    isDemoData: z.boolean(),
+    stale: z.boolean().optional(),
+    referenceTimestamp: z.iso.datetime(),
     description: z.string().min(1),
   })
   .superRefine((data, ctx) => {
+    if (data.source === "demo-fixture" && data.isDemoData !== true) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Demo fixture profiles must set isDemoData to true",
+      });
+    }
+    if (data.source === "github-live" && data.isDemoData !== false) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Live GitHub profiles must set isDemoData to false",
+      });
+    }
+
     if (data.availability === "unavailable") {
       if (
         data.recentContributionCount !== null ||
@@ -40,13 +59,13 @@ export const ActivityProfileSchema = z
         data.longestStreakDays !== null
       ) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           message: "Unavailable activity profiles must have null contribution and streak values",
         });
       }
       if (data.recentDailyContributions.length > 0) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           message: "Unavailable activity profiles must have empty daily contribution records",
         });
       }
@@ -59,7 +78,7 @@ export const ActivityProfileSchema = z
       data.longestStreakDays === null
     ) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message: "Available activity profiles must supply non-null contribution and streak values",
       });
       return;
@@ -67,7 +86,7 @@ export const ActivityProfileSchema = z
 
     if (data.longestStreakDays < data.currentStreakDays) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message: "longestStreakDays cannot be less than currentStreakDays",
       });
     }

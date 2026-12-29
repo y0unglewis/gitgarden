@@ -8,5 +8,8 @@
 /assets/alley-v1/*
   Cache-Control: public, max-age=3600, must-revalidate
 
+/assets/hd-v1/*
+  Cache-Control: public, max-age=3600, must-revalidate
+
 /_next/static/*
   Cache-Control: public, max-age=31536000, immutable

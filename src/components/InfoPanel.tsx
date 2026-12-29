@@ -10,6 +10,7 @@ import type { LightingMode } from "@/engine/scene-types";
 
 interface InfoPanelProps {
   lightingMode: LightingMode;
+  artMode: "hd" | "legacy";
   timeState: LocalTimeSnapshot;
   preferredTimeZone: string | null;
   showCreatorCredit: boolean;
@@ -20,6 +21,7 @@ interface InfoPanelProps {
 
 export function InfoPanel({
   lightingMode,
+  artMode,
   timeState,
   preferredTimeZone,
   showCreatorCredit,
@@ -59,11 +61,13 @@ export function InfoPanel({
       </div>
 
       <p className={`mt-2.5 ${muted}`}>
-        A peaceful pixel-art Vietnamese neighborhood (<code className="font-mono text-[10px]">960x540</code>)
+        A peaceful pixel-art Vietnamese neighborhood (
+        <code className="font-mono text-[10px]">{artMode === "hd" ? "2688x810" : "960x540"}</code>)
         featuring <em>Komorebi (木漏れ日)</em> bookshop, <em>Tiệm Tạp Hóa</em>,{" "}
         <em>Residence No. 17</em>, <em>Xe Bánh Mì</em>, <em>Cà Phê Hẻm</em> with its white seal
-        mascot, <em>Tiệm Sửa Xe</em>, <em>Hẻm 18</em>, and an artistic tribute to the <em>HCMUTE</em>{" "}
-        campus entrance.
+        mascot, <em>Tiệm Sửa Xe</em>, <em>Hẻm 18</em>, an artistic tribute to the <em>HCMUTE</em>{" "}
+        campus entrance{artMode === "hd" ? ", and a Saigon bus stop with scheduled daily residents" : ""}.
+        {artMode === "hd" ? " Classic 960x540 fallback remains available at ?art=legacy." : ""}
       </p>
 
       {/* Local Hour & Timezone Settings */}
@@ -165,11 +169,12 @@ export function InfoPanel({
 
       <div className="mt-3 border-t border-current/15 pt-2.5 text-[11px] space-y-1.5">
         <p className={muted}>
-          Demo mode (Phase 1.4): lighting and daily scene variation update automatically at each
-          local hour boundary for your selected timezone (Dawn 05-06, Day 07-16, Dusk 17-18,
-          Night 19-04, without minute polling). Activity fixtures, NPCs, road traffic, and animals
-          remain deterministic demo data; live GitHub integration and historical diary are not
-          implemented yet.
+          Phase 2.0: enter any public GitHub username in the top bar to generate a neighborhood from
+          that account&apos;s public contribution calendar (contributions, not commit counts) via
+          <code className="font-mono text-[10px]"> /api/github/contributions</code>. Without a
+          username, GitHem shows clearly labeled deterministic demo data. Lighting and daily scene
+          variation update automatically at each local hour boundary (Dawn 05-06, Day 07-16,
+          Dusk 17-18, Night 19-04).
         </p>
         <p data-testid="hcmute-disclaimer" className={muted}>
           Disclaimer: GitHem is an independent creative project and is not affiliated with or

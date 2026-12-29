@@ -58,4 +58,41 @@ describe("Activity model validation & classification", () => {
     expect(result.tier).toBe("low");
     expect(result.hasLongStreak).toBe(true);
   });
+
+  it("validates live GitHub profiles and enforces source/isDemoData honesty", () => {
+    const liveProfile = {
+      ...DEMO_FIXTURE_MAP["medium-activity"],
+      id: "github:y0unglewis",
+      username: "y0unglewis",
+      displayName: "Lewis",
+      avatarUrl: "https://avatars.githubusercontent.com/u/1?v=4",
+      totalPeriodContributions: 320,
+      periodStart: "2025-12-28",
+      periodEnd: "2026-12-28",
+      source: "github-live" as const,
+      isDemoData: false,
+      stale: false,
+    };
+    expect(ActivityProfileSchema.safeParse(liveProfile).success).toBe(true);
+    expect(ActivityProfileSchema.safeParse({ ...liveProfile, isDemoData: true }).success).toBe(false);
+    expect(
+      ActivityProfileSchema.safeParse({
+        ...DEMO_FIXTURE_MAP["medium-activity"],
+        isDemoData: false,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("saturates extremely active profiles cleanly into high tier without errors", () => {
+    const extreme = {
+      ...DEMO_FIXTURE_MAP["high-activity"],
+      recentContributionCount: 50_000,
+      currentStreakDays: 3650,
+      longestStreakDays: 3650,
+    };
+    expect(ActivityProfileSchema.safeParse(extreme).success).toBe(true);
+    const classified = classifyActivity(extreme);
+    expect(classified.tier).toBe("high");
+    expect(classified.hasLongStreak).toBe(true);
+  });
 });

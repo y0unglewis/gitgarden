@@ -29,9 +29,12 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "node scripts/serve-static.mjs",
+    command: "node --import tsx scripts/serve-static.ts",
     url: "http://127.0.0.1:3000",
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,
+    env: {
+      GITHEM_API_TEST_MODE: "mock",
+    },
   },
 });

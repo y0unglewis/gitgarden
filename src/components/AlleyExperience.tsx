@@ -78,6 +78,7 @@ export function AlleyExperience() {
   const [focusMode, setFocusMode] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [fixturesOpen, setFixturesOpen] = useState(false);
+  const [spotsOpen, setSpotsOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const [noticeboardOpen, setNoticeboardOpen] = useState(false);
   const [showCreatorCredit, setShowCreatorCredit] = useState(true);
@@ -572,13 +573,14 @@ export function AlleyExperience() {
           if (document.activeElement instanceof HTMLElement) {
             document.activeElement.blur();
           }
-        } else if (infoOpen) {
-          setInfoOpen(false);
-        } else if (fixturesOpen || summaryOpen) {
-          setFixturesOpen(false);
-          setSummaryOpen(false);
         } else if (focusMode) {
           setFocusMode(false);
+        } else if (infoOpen) {
+          setInfoOpen(false);
+        } else if (spotsOpen || fixturesOpen || summaryOpen) {
+          setSpotsOpen(false);
+          setFixturesOpen(false);
+          setSummaryOpen(false);
         }
         return;
       }
@@ -596,7 +598,7 @@ export function AlleyExperience() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [focusMode, infoOpen, noticeboardOpen, fixturesOpen, summaryOpen]);
+  }, [focusMode, infoOpen, noticeboardOpen, spotsOpen, fixturesOpen, summaryOpen]);
 
   const handleViewportResize = useCallback((width: number, height: number) => {
     setViewport({ width, height });
@@ -798,6 +800,9 @@ export function AlleyExperience() {
             onEnterFocusMode={() => {
               setInfoOpen(false);
               setNoticeboardOpen(false);
+              setSpotsOpen(false);
+              setFixturesOpen(false);
+              setSummaryOpen(false);
               setFocusMode(true);
             }}
             onToggleInfo={() => {
@@ -841,9 +846,11 @@ export function AlleyExperience() {
             camera={camera}
             summaryOpen={summaryOpen}
             fixturesOpen={fixturesOpen}
+            spotsOpen={spotsOpen}
             githubLoading={githubLoading}
             onToggleSummary={() => setSummaryOpen((prev) => !prev)}
             onToggleFixtures={() => setFixturesOpen((prev) => !prev)}
+            onToggleSpots={() => setSpotsOpen((prev) => !prev)}
             onSelectFixture={setFixtureId}
             onRefreshGitHub={
               liveActivity

@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import type { DemoFixtureId } from "@/domain/activity/fixtures";
 import { DEMO_FIXTURES } from "@/domain/activity/fixtures";
 import type { ActivityProfile } from "@/domain/activity/schema";
@@ -17,11 +16,13 @@ interface BottomHudProps {
   camera: CameraState;
   summaryOpen: boolean;
   fixturesOpen: boolean;
+  spotsOpen: boolean;
   githubLoading?: boolean;
   artMode: "hd" | "legacy";
   onJumpToLandmark?: (id: HdFocusPresetId) => void;
   onToggleSummary: () => void;
   onToggleFixtures: () => void;
+  onToggleSpots: () => void;
   onSelectFixture: (id: DemoFixtureId) => void;
   onRefreshGitHub?: () => void;
   onReturnToDemo?: () => void;
@@ -39,11 +40,13 @@ export function BottomHud({
   camera,
   summaryOpen,
   fixturesOpen,
+  spotsOpen,
   githubLoading = false,
   artMode,
   onJumpToLandmark,
   onToggleSummary,
   onToggleFixtures,
+  onToggleSpots,
   onSelectFixture,
   onRefreshGitHub,
   onReturnToDemo,
@@ -53,7 +56,6 @@ export function BottomHud({
   onReset,
 }: BottomHudProps) {
   const isNight = lightingMode === "night" || lightingMode === "dusk";
-  const [spotsOpen, setSpotsOpen] = useState(false);
   const isUnavailable = activity.availability === "unavailable";
   const isLive = !activity.isDemoData;
   const surface = isNight ? "hud-night" : "hud-day";
@@ -70,7 +72,7 @@ export function BottomHud({
     : "border-[#9f3822] bg-[#b4462c] text-[#fbf5ea]";
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col gap-2 p-2.5 sm:flex-row sm:items-end sm:justify-between sm:p-4">
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col gap-1.5 p-2 sm:flex-row sm:items-end sm:justify-between sm:p-4">
       {/* Bottom Left: Collapsible Activity Summary + Demo Scenarios (hidden in live mode) */}
       <div className="pointer-events-auto flex max-w-[min(100%,420px)] flex-col gap-1.5">
         {/* Expandable Demo Fixtures Panel (demo mode only) */}
@@ -79,7 +81,7 @@ export function BottomHud({
             role="region"
             aria-label="Demo activity scenarios"
             data-testid="fixtures-panel"
-            className={`rounded-sm border p-2.5 ${surface}`}
+            className={`max-h-[calc(100dvh-108px)] overflow-y-auto overscroll-contain rounded-sm border p-2.5 ${surface}`}
           >
             <div className="mb-1.5 flex items-center justify-between">
               <span className={`font-mono text-[10px] uppercase tracking-[0.12em] ${muted}`}>
@@ -114,7 +116,7 @@ export function BottomHud({
           <section
             aria-label="Activity summary"
             data-testid="activity-summary"
-            className={`rounded-sm border p-3 ${surface}`}
+            className={`max-h-[calc(100dvh-108px)] overflow-y-auto overscroll-contain rounded-sm border p-3 ${surface}`}
           >
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -287,7 +289,7 @@ export function BottomHud({
             role="region"
             aria-label="HD landmark jump menu"
             data-testid="hd-spots-panel"
-            className={`flex max-w-[min(100vw-20px,360px)] flex-wrap justify-end gap-1 rounded-sm border p-1.5 ${surface}`}
+            className={`flex max-h-[calc(100dvh-108px)] max-w-[min(100vw-20px,360px)] flex-wrap justify-end gap-1 overflow-y-auto overscroll-contain rounded-sm border p-1.5 ${surface}`}
           >
             {(Object.keys(HD_LANDMARK_PRESETS) as HdFocusPresetId[]).map((id) => (
               <button
@@ -313,7 +315,7 @@ export function BottomHud({
               type="button"
               data-testid="hd-spots-toggle"
               aria-expanded={spotsOpen}
-              onClick={() => setSpotsOpen((prev) => !prev)}
+              onClick={onToggleSpots}
               className={`h-9 sm:h-7 rounded-sm border px-2 text-[11px] font-medium transition-colors ${
                 spotsOpen ? btnActive : btnIdle
               }`}

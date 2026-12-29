@@ -81,7 +81,7 @@ export function TopHud({
   };
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-2 p-2.5 sm:p-4">
+    <div className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-1.5 p-2 sm:gap-2 sm:p-4">
       {/* Top Left: Compact GitHem Branding + Username Entry + Optional Creator Credit */}
       <div className="pointer-events-auto flex max-w-full flex-col gap-1.5">
         <div
@@ -216,13 +216,14 @@ export function TopHud({
               target="_blank"
               rel="noreferrer"
               data-testid="creator-credit-link"
+              aria-label="Lewis (@y0unglewis) on GitHub"
               className={`font-semibold underline underline-offset-2 transition-colors ${
                 isDark
                   ? "text-[#ffd98a] hover:text-[#fff3cc]"
                   : "text-[#8c331e] hover:text-[#b4462c]"
               }`}
             >
-              {SITE_CONFIG.creatorName}
+              {SITE_CONFIG.creatorName} (@y0unglewis)
             </a>
           </div>
         )}

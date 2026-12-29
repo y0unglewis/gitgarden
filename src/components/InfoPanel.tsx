@@ -10,6 +10,7 @@ import type { LightingMode } from "@/engine/scene-types";
 
 interface InfoPanelProps {
   lightingMode: LightingMode;
+  artMode: "hd" | "legacy";
   timeState: LocalTimeSnapshot;
   preferredTimeZone: string | null;
   showCreatorCredit: boolean;
@@ -20,6 +21,7 @@ interface InfoPanelProps {
 
 export function InfoPanel({
   lightingMode,
+  artMode,
   timeState,
   preferredTimeZone,
   showCreatorCredit,
@@ -59,11 +61,13 @@ export function InfoPanel({
       </div>
 
       <p className={`mt-2.5 ${muted}`}>
-        A peaceful pixel-art Vietnamese neighborhood (<code className="font-mono text-[10px]">960x540</code>)
+        A peaceful pixel-art Vietnamese neighborhood (
+        <code className="font-mono text-[10px]">{artMode === "hd" ? "2688x810" : "960x540"}</code>)
         featuring <em>Komorebi (木漏れ日)</em> bookshop, <em>Tiệm Tạp Hóa</em>,{" "}
         <em>Residence No. 17</em>, <em>Xe Bánh Mì</em>, <em>Cà Phê Hẻm</em> with its white seal
-        mascot, <em>Tiệm Sửa Xe</em>, <em>Hẻm 18</em>, and an artistic tribute to the <em>HCMUTE</em>{" "}
-        campus entrance.
+        mascot, <em>Tiệm Sửa Xe</em>, <em>Hẻm 18</em>, an artistic tribute to the <em>HCMUTE</em>{" "}
+        campus entrance{artMode === "hd" ? ", and a Saigon bus stop with scheduled daily residents" : ""}.
+        {artMode === "hd" ? " Classic 960x540 fallback remains available at ?art=legacy." : ""}
       </p>
 
       {/* Local Hour & Timezone Settings */}

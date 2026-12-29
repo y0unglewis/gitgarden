@@ -778,6 +778,27 @@ def make_owner_serve_4(base: Image.Image) -> List[Image.Image]:
     return [base.copy(), f1, f2, f3]
 
 
+def make_owner_resting_base(owner_serve_raw: Image.Image, owner_walk_raw: Image.Image) -> Image.Image:
+    """Combines owner_walk_raw's relaxed tray-free upper body with owner_serve_raw's standing-still legs & shorts."""
+    h = owner_serve_raw.height
+    out = Image.new("RGBA", (48, h), (0, 0, 0, 0))
+    # Pure standing lower body (shorts & straight legs) from serve, cropped clear of tray (x=18..44)
+    lower = owner_serve_raw.crop((18, 46, 44, h))
+    out.alpha_composite(lower, (11, 46))
+    # Relaxed upper body (head, hair, striped shirt, hanging arms) from walk shifted +3 for exact waist alignment
+    upper = owner_walk_raw.crop((0, 0, owner_walk_raw.width, 58)).copy()
+    u_px = upper.load()
+    for y in range(46, 58):
+        for x in range(10, 31):
+            u_px[x, y] = (0, 0, 0, 0)
+        for x in range(31, upper.width):
+            r, g, b, a = u_px[x, y]
+            if a > 0 and y >= 50 and r < 185 and g < 170 and b < 140 and (r - b) < 42:
+                u_px[x, y] = (0, 0, 0, 0)
+    out.alpha_composite(upper, (3, 0))
+    return out
+
+
 def make_owner_idle_4(base: Image.Image) -> List[Image.Image]:
     """Female café owner standing idle: breath, subtle head glance, relaxed sway."""
     f1 = _make_shift_upper(base, dy=-1, split_ratio=0.52)
@@ -1263,12 +1284,13 @@ def main() -> None:
     rider_scooter0 = crop_and_clean(raw["chars"], (50, 518, 284, 752), (96, 96))
     rider_delivery0 = crop_and_clean(raw["chars"], (390, 516, 620, 752), (96, 98))
 
+    owner_rest_raw = make_owner_resting_base(owner_serve_raw, owner_walk_raw)
     _, res = pack_row(
         [
             ("hd_owner_pour", make_owner_pour_4(owner_pour_raw), 22, 92, 300, None),
             ("hd_owner_wipe", make_owner_serve_4(owner_serve_raw), 23, 92, 340, None),
             ("hd_owner_serve", make_owner_serve_4(owner_serve_raw), 23, 92, 360, None),
-            ("hd_owner_idle", make_owner_idle_4(owner_serve_raw), 23, 92, 520, None),
+            ("hd_owner_idle", make_owner_idle_4(owner_rest_raw), owner_rest_raw.width // 2, 92, 520, None),
             ("hd_owner_walk", make_walk_cycle_4(owner_walk_raw, None, 0.60), 21, 92, 180, None),
             ("hd_bus_girl_phone", make_bus_girl_seated_4(bus_phone_raw, 1), 24, 62, 580, None),
             ("hd_bus_girl_read", make_bus_girl_seated_4(bus_read_raw, -1), 22, 62, 620, None),

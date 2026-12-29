@@ -86,7 +86,7 @@ export function parsePreviewParams(search: string | URLSearchParams): ParsedPrev
   const timeZoneOverride = rawTz && isValidIanaTimeZone(rawTz) ? rawTz.trim() : null;
 
   const freezeClock = params.get("freezeClock") === "1";
-  const artMode: "legacy" | "hd" = params.get("art") === "hd" ? "hd" : "legacy";
+  const artMode: "legacy" | "hd" = params.get("art") === "legacy" ? "legacy" : "hd";
 
   let githubUser: string | null = null;
   let invalidGithubUser: string | null = null;

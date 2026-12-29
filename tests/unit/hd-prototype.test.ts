@@ -169,11 +169,12 @@ describe("Phase 2.1B HD Vietnamese Neighborhood Prototype", () => {
     expect(getHdSpriteMeta("hd_city_bus_open").w).toBe(204);
   });
 
-  it("parses ?art=hd and all 8 HD landmark focus presets safely", () => {
+  it("defaults to hd and parses ?art=legacy and all 8 HD landmark focus presets safely", () => {
+    expect(parsePreviewParams("").artMode).toBe("hd");
     expect(parsePreviewParams("?art=hd").artMode).toBe("hd");
-    expect(parsePreviewParams("").artMode).toBe("legacy");
-    expect(parsePreviewParams("?art=3d").artMode).toBe("legacy");
-    expect(parsePreviewParams("?art=__proto__").artMode).toBe("legacy");
+    expect(parsePreviewParams("?art=legacy").artMode).toBe("legacy");
+    expect(parsePreviewParams("?art=3d").artMode).toBe("hd");
+    expect(parsePreviewParams("?art=__proto__").artMode).toBe("hd");
 
     for (const key of Object.keys(HD_LANDMARK_PRESETS)) {
       expect(parsePreviewParams(`?art=hd&focus=${key}`).hdFocusPreset).toBe(key);

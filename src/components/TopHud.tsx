@@ -13,7 +13,7 @@ interface TopHudProps {
   lightingMode: LightingMode;
   timeState: LocalTimeSnapshot;
   isDemoData: boolean;
-  isHdPreview?: boolean;
+  artMode: "hd" | "legacy";
   activeUsername: string | null;
   isStaleData: boolean;
   usernameInput: string;
@@ -40,7 +40,7 @@ export function TopHud({
   lightingMode,
   timeState,
   isDemoData,
-  isHdPreview = false,
+  artMode,
   activeUsername,
   isStaleData,
   usernameInput,
@@ -94,16 +94,16 @@ export function TopHud({
             </p>
           </div>
 
-          {isHdPreview && (
+          {artMode === "legacy" && (
             <span
-              data-testid="hd-preview-badge"
+              data-testid="legacy-mode-badge"
               className={`rounded-sm border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-[0.1em] ${
                 isDark
-                  ? "border-[#e68ab8]/60 bg-[#52243e]/70 text-[#ffd9ec]"
-                  : "border-[#9e3168]/50 bg-[#fce3ef]/95 text-[#6e1b46]"
+                  ? "border-[#8ca2c4]/60 bg-[#243248]/70 text-[#d8e6fc]"
+                  : "border-[#5d718f]/50 bg-[#e6eef8]/95 text-[#2d405c]"
               }`}
             >
-              HD Prototype
+              Legacy 960
             </span>
           )}
 

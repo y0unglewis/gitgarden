@@ -116,7 +116,7 @@ test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hard
       if (msg.type() === "error") consoleErrors.push(msg.text());
     });
 
-    await page.goto("/?time=2026-05-10T12:00:00Z&tz=UTC");
+    await page.goto("/?art=legacy&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
 
     await expect(page).toHaveTitle(/GitHem/i);
@@ -156,7 +156,7 @@ test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hard
     ];
 
     for (const c of cases) {
-      await page.goto(`/?freezeClock=1&fixture=high-activity&time=${encodeURIComponent(c.time)}&tz=${encodeURIComponent(c.tz)}`);
+      await page.goto(`/?art=legacy&freezeClock=1&fixture=high-activity&time=${encodeURIComponent(c.time)}&tz=${encodeURIComponent(c.tz)}`);
       await waitForCanvasReady(page);
       await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-lighting", c.expectedLighting);
       await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-room17-lit", c.expectedRoom17);
@@ -165,7 +165,7 @@ test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hard
   });
 
   test("persists custom timezone selection, resets to device timezone, and survives corrupted storage", async ({ page }) => {
-    await page.goto("/?freezeClock=1&time=2026-05-10T12:00:00Z");
+    await page.goto("/?art=legacy&freezeClock=1&time=2026-05-10T12:00:00Z");
     await page.evaluate(() => {
       window.localStorage.setItem("githem:timezone", "__proto__");
     });
@@ -197,7 +197,7 @@ test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hard
       if (msg.type() === "error") consoleErrors.push(msg.text());
     });
 
-    await page.goto("/?fixture=__proto__&focus=constructor&tz=toString&time=invalid");
+    await page.goto("/?art=legacy&fixture=__proto__&focus=constructor&tz=toString&time=invalid");
     await waitForCanvasReady(page);
     await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-fixture", "medium-activity");
     expect(consoleErrors).toEqual([]);
@@ -212,7 +212,7 @@ test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hard
   });
 
   test("switches cleanly across all six demo activity scenarios", async ({ page }) => {
-    await page.goto("/?freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
+    await page.goto("/?art=legacy&freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
     await page.getByTestId("toggle-fixtures-btn").click();
 
@@ -232,7 +232,7 @@ test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hard
 
   test("live animation moves actual rendered canvas pixels over time (kills M1)", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.goto("/?fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC");
+    await page.goto("/?art=legacy&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
 
     const t0 = await sampleWorldBandHash(page, 370, 515);
@@ -260,12 +260,12 @@ test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hard
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 1366, height: 768 });
 
-    await page.goto("/?freezeClock=1&fixture=no-activity&time=2026-05-10T12:00:00Z&tz=UTC");
+    await page.goto("/?art=legacy&freezeClock=1&fixture=no-activity&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
     const quietBench = await sampleWorldBandHash(page, 354, 386, 62, 82);
     const quietGate = await sampleWorldBandHash(page, 354, 398, 804, 856);
 
-    await page.goto("/?freezeClock=1&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC");
+    await page.goto("/?art=legacy&freezeClock=1&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
     const busyBench = await sampleWorldBandHash(page, 354, 386, 62, 82);
     const busyGate = await sampleWorldBandHash(page, 354, 398, 804, 856);
@@ -276,7 +276,7 @@ test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hard
 
   test("preserves live simulation elapsed time and camera across automatic Day-to-Night timezone switch", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.goto("/?fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC");
+    await page.goto("/?art=legacy&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
     await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-lighting", "day");
 
@@ -317,7 +317,7 @@ test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hard
       }
     });
 
-    await page.goto("/?freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
+    await page.goto("/?art=legacy&freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
     const canvas = page.getByTestId("alley-canvas");
     await expect(canvas).toHaveAttribute("data-asset-state", "error", { timeout: 10_000 });
     await expect(canvas).toHaveAttribute("data-ready", "false");
@@ -338,7 +338,7 @@ test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hard
       }
     });
 
-    await page.goto("/?freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
+    await page.goto("/?art=legacy&freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
     const before = (await readCanvasStats(page)).zoom;
     await page.mouse.move(640, 400);
@@ -350,7 +350,7 @@ test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hard
   });
 
   test("persists Show creator credit preference and hides credit in Focus Mode", async ({ page }) => {
-    await page.goto("/?freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
+    await page.goto("/?art=legacy&freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
 
     await page.getByTestId("info-panel-btn").click();
@@ -373,7 +373,7 @@ test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hard
   });
 
   test("opens Noticeboard with focus trap, persists edited note, closes Scenarios & textarea on Escape", async ({ page }) => {
-    await page.goto("/?freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
+    await page.goto("/?art=legacy&freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
 
     await page.getByTestId("toggle-fixtures-btn").click();
@@ -414,7 +414,7 @@ test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hard
   });
 
   test("canceling a pointer gesture on the noticeboard does NOT open the dialog", async ({ page }) => {
-    await page.goto("/?freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
+    await page.goto("/?art=legacy&freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
 
     const pt = await getNoticeboardScreenCenter(page);
@@ -428,7 +428,7 @@ test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hard
   });
 
   test("camera zoom, drag-to-pan, fit, reset, and preservation across fixture and timezone switches", async ({ page }) => {
-    await page.goto("/?freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
+    await page.goto("/?art=legacy&freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
 
     const before = await readCanvasStats(page);
@@ -467,7 +467,7 @@ test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hard
       Object.defineProperty(document, "fullscreenEnabled", { value: false, configurable: true });
     });
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto("/?time=2026-05-10T12:00:00Z&tz=UTC");
+    await page.goto("/?art=legacy&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
 
     await page.getByTestId("fullscreen-btn").click();
@@ -502,7 +502,7 @@ test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hard
 
     for (const [width, height] of viewports) {
       await page.setViewportSize({ width, height });
-      await page.goto("/?freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
+      await page.goto("/?art=legacy&freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
       await waitForCanvasReady(page);
 
       const overflow = await page.evaluate(() => ({
@@ -516,7 +516,7 @@ test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hard
     }
 
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.goto("/?freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
+    await page.goto("/?art=legacy&freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
     await page.getByTestId("noticeboard-btn").click();
     const box = await page.getByTestId("noticeboard-panel").boundingBox();
@@ -537,35 +537,35 @@ test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hard
       return Buffer.from(dataUrl.replace(/^data:image\/png;base64,/, ""), "base64");
     };
 
-    await page.goto("/?freezeClock=1&fixture=high-activity&time=2026-05-10T05:30:00Z&tz=UTC");
+    await page.goto("/?art=legacy&freezeClock=1&fixture=high-activity&time=2026-05-10T05:30:00Z&tz=UTC");
     await waitForCanvasReady(page);
     expect(await captureCanvasPng()).toMatchSnapshot("phase14-dawn.png");
 
-    await page.goto("/?freezeClock=1&fixture=no-activity&time=2026-05-10T12:00:00Z&tz=UTC");
+    await page.goto("/?art=legacy&freezeClock=1&fixture=no-activity&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
     expect(await captureCanvasPng()).toMatchSnapshot("phase14-day-quiet.png");
 
-    await page.goto("/?freezeClock=1&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC");
+    await page.goto("/?art=legacy&freezeClock=1&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
     expect(await captureCanvasPng()).toMatchSnapshot("phase14-day-busy.png");
 
-    await page.goto("/?freezeClock=1&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC");
+    await page.goto("/?art=legacy&freezeClock=1&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC");
     await waitForCanvasReady(page);
     expect(await captureCanvasPng()).toMatchSnapshot("phase14-dusk.png");
 
-    await page.goto("/?freezeClock=1&fixture=high-activity&time=2026-05-10T21:00:00Z&tz=UTC");
+    await page.goto("/?art=legacy&freezeClock=1&fixture=high-activity&time=2026-05-10T21:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
     expect(await captureCanvasPng()).toMatchSnapshot("phase14-night-busy.png");
 
-    await page.goto("/?freezeClock=1&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC&focus=hcmute");
+    await page.goto("/?art=legacy&freezeClock=1&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC&focus=hcmute");
     await waitForCanvasReady(page);
     expect(await captureCanvasPng()).toMatchSnapshot("phase14-detail-hcmute.png");
 
-    await page.goto("/?freezeClock=1&fixture=high-activity&time=2026-05-10T21:00:00Z&tz=UTC&focus=residence17");
+    await page.goto("/?art=legacy&freezeClock=1&fixture=high-activity&time=2026-05-10T21:00:00Z&tz=UTC&focus=residence17");
     await waitForCanvasReady(page);
     expect(await captureCanvasPng()).toMatchSnapshot("phase14-detail-residence17.png");
 
-    await page.goto("/?freezeClock=1&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC&focus=komorebi");
+    await page.goto("/?art=legacy&freezeClock=1&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC&focus=komorebi");
     await waitForCanvasReady(page);
     expect(await captureCanvasPng()).toMatchSnapshot("phase14-detail-komorebi.png");
   });
@@ -573,7 +573,7 @@ test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hard
   test("automatically transitions 16:59 -> 17:00 Day to Dusk while preserving simulation, seed, and camera", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.clock.install({ time: new Date("2026-05-10T16:59:50Z") });
-    await page.goto("/?fixture=high-activity&tz=UTC");
+    await page.goto("/?art=legacy&fixture=high-activity&tz=UTC");
     await waitForCanvasReady(page);
 
     const root = page.getByTestId("alley-experience");
@@ -610,7 +610,7 @@ test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hard
 
   test("automatically regenerates date-based scene seed when crossing local midnight", async ({ page }) => {
     await page.clock.install({ time: new Date("2026-05-10T23:59:50Z") });
-    await page.goto("/?fixture=medium-activity&tz=UTC");
+    await page.goto("/?art=legacy&fixture=medium-activity&tz=UTC");
     await waitForCanvasReady(page);
 
     const root = page.getByTestId("alley-experience");
@@ -628,7 +628,7 @@ test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hard
 
   test("refreshes local-time lighting when returning to a previously hidden/suspended tab", async ({ page }) => {
     await page.clock.install({ time: new Date("2026-05-10T16:30:00Z") });
-    await page.goto("/?fixture=medium-activity&tz=UTC");
+    await page.goto("/?art=legacy&fixture=medium-activity&tz=UTC");
     await waitForCanvasReady(page);
 
     const root = page.getByTestId("alley-experience");

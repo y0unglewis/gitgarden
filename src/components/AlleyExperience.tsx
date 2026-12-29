@@ -61,8 +61,9 @@ export function AlleyExperience() {
   const shareTimerRef = useRef<number | null>(null);
 
   const [fixtureId, setFixtureId] = useState<DemoFixtureId>(DEFAULT_FIXTURE_ID);
-  const [artMode, setArtMode] = useState<"legacy" | "hd">("legacy");
-  const artModeRef = useRef<"legacy" | "hd">("legacy");
+  const [artMode, setArtMode] = useState<"legacy" | "hd">("hd");
+  const artModeRef = useRef<"legacy" | "hd">("hd");
+  const [paramsHydrated, setParamsHydrated] = useState(false);
   const [liveActivity, setLiveActivity] = useState<ActivityProfile | null>(null);
   const [usernameInput, setUsernameInput] = useState("");
   const [githubLoading, setGithubLoading] = useState(false);
@@ -91,7 +92,7 @@ export function AlleyExperience() {
   const pendingFocusRef = useRef<FocusPresetId | null>(null);
   const pendingHdFocusRef = useRef<HdFocusPresetId | null>(null);
   const [camera, setCamera] = useState<CameraState>(() =>
-    createDefaultCamera(1366, 768, SCENE_WIDTH, SCENE_HEIGHT),
+    createDefaultCamera(1366, 768, HD_WORLD_WIDTH, HD_WORLD_HEIGHT),
   );
 
   const worldW = artMode === "hd" ? HD_WORLD_WIDTH : SCENE_WIDTH;
@@ -264,7 +265,8 @@ export function AlleyExperience() {
   const handleShareLink = useCallback(async () => {
     const active = liveActivityRef.current;
     if (!active) return;
-    const shareUrl = `${window.location.origin}${window.location.pathname}?user=${encodeURIComponent(active.username)}`;
+    const legacySuffix = artModeRef.current === "legacy" ? "&art=legacy" : "";
+    const shareUrl = `${window.location.origin}${window.location.pathname}?user=${encodeURIComponent(active.username)}${legacySuffix}`;
     try {
       await navigator.clipboard.writeText(shareUrl);
       setShareNotice(`Copied link for @${active.username}`);
@@ -284,12 +286,13 @@ export function AlleyExperience() {
   useEffect(() => {
     try {
       const preview = parsePreviewParams(window.location.search);
+      artModeRef.current = preview.artMode;
+      setArtMode(preview.artMode);
+      const rect = rootRef.current?.getBoundingClientRect();
+      const initW = rect && rect.width > 0 ? Math.round(rect.width) : viewport.width;
+      const initH = rect && rect.height > 0 ? Math.round(rect.height) : viewport.height;
+
       if (preview.artMode === "hd") {
-        artModeRef.current = "hd";
-        setArtMode("hd");
-        const rect = rootRef.current?.getBoundingClientRect();
-        const initW = rect && rect.width > 0 ? Math.round(rect.width) : viewport.width;
-        const initH = rect && rect.height > 0 ? Math.round(rect.height) : viewport.height;
         if (preview.hdFocusPreset && Object.prototype.hasOwnProperty.call(HD_LANDMARK_PRESETS, preview.hdFocusPreset)) {
           pendingHdFocusRef.current = preview.hdFocusPreset;
           const preset = HD_LANDMARK_PRESETS[preview.hdFocusPreset];
@@ -305,6 +308,20 @@ export function AlleyExperience() {
         } else {
           setCamera(createDefaultCamera(initW, initH, HD_WORLD_WIDTH, HD_WORLD_HEIGHT));
         }
+      } else if (preview.focusPreset) {
+        pendingFocusRef.current = preview.focusPreset;
+        const preset = FOCUS_PRESETS[preview.focusPreset];
+        setCamera(
+          clampCamera(
+            { ...preset, isFitMode: false },
+            initW,
+            initH,
+            SCENE_WIDTH,
+            SCENE_HEIGHT,
+          ),
+        );
+      } else {
+        setCamera(createDefaultCamera(initW, initH, SCENE_WIDTH, SCENE_HEIGHT));
       }
       if (preview.freezeClock) {
         setFreezeClock(true);
@@ -314,19 +331,6 @@ export function AlleyExperience() {
       }
       if (preview.pinnedTime) {
         pinnedTimeRef.current = preview.pinnedTime;
-      }
-      if (preview.focusPreset && preview.artMode === "legacy") {
-        pendingFocusRef.current = preview.focusPreset;
-        const preset = FOCUS_PRESETS[preview.focusPreset];
-        setCamera(
-          clampCamera(
-            { ...preset, isFitMode: false },
-            viewport.width,
-            viewport.height,
-            SCENE_WIDTH,
-            SCENE_HEIGHT,
-          ),
-        );
       }
 
       const storedTz = loadStoredTimeZone(SITE_CONFIG.storageKeys.timezone);
@@ -355,6 +359,8 @@ export function AlleyExperience() {
       }
     } catch {
       setTimeState(getLocalTimeSnapshot(new Date(), null));
+    } finally {
+      setParamsHydrated(true);
     }
 
     return () => {
@@ -475,8 +481,8 @@ export function AlleyExperience() {
             { centerX, centerY, zoom, isFitMode: false },
             viewport.width,
             viewport.height,
-            SCENE_WIDTH,
-            SCENE_HEIGHT,
+            worldW,
+            worldH,
           ),
         );
       },
@@ -486,7 +492,7 @@ export function AlleyExperience() {
     return () => {
       delete win.__GITHEM_DEBUG__;
     };
-  }, [camera, viewport]);
+  }, [camera, viewport, worldW, worldH]);
 
   const handleToggleCreatorCredit = useCallback((next: boolean) => {
     setShowCreatorCredit(next);
@@ -519,11 +525,13 @@ export function AlleyExperience() {
   // Derive daily scene seed strictly from the selected timezone's local calendar date (never hour)
   const scene = useMemo(
     () =>
-      buildAlleyScene(activity, {
-        lightingMode,
-        calendarDate: timeState.isoDate,
-      }),
-    [activity, lightingMode, timeState.isoDate],
+      artMode === "legacy"
+        ? buildAlleyScene(activity, {
+            lightingMode,
+            calendarDate: timeState.isoDate,
+          })
+        : null,
+    [artMode, activity, lightingMode, timeState.isoDate],
   );
   const hdScene = useMemo(
     () =>
@@ -694,10 +702,12 @@ export function AlleyExperience() {
       data-local-date={timeState.isoDate}
       data-lighting={lightingMode}
       data-art-mode={artMode}
-      data-scene-seed={String(hdScene ? hdScene.seed : scene.seed)}
+      data-scene-seed={String(hdScene ? hdScene.seed : (scene?.seed ?? 0))}
       className="relative h-[100dvh] w-screen overflow-hidden"
     >
-      {hdScene ? (
+      {!paramsHydrated ? (
+        <div className="h-full w-full bg-[#1a2233]" aria-hidden="true" />
+      ) : hdScene ? (
         <HdAlleyViewport
           scene={hdScene}
           fixtureId={liveActivity ? `github:${liveActivity.username}` : fixtureId}
@@ -713,7 +723,7 @@ export function AlleyExperience() {
           onCameraChange={setCamera}
           onSelectInteractiveSpot={handleSelectInteractiveSpot}
         />
-      ) : (
+      ) : scene ? (
         <AlleyViewport
           scene={scene}
           fixtureId={liveActivity ? `github:${liveActivity.username}` : fixtureId}
@@ -725,7 +735,7 @@ export function AlleyExperience() {
           onCameraChange={setCamera}
           onSelectInteractiveSpot={handleSelectInteractiveSpot}
         />
-      )}
+      ) : null}
 
       {focusMode ? (
         <button
@@ -744,7 +754,7 @@ export function AlleyExperience() {
             lightingMode={lightingMode}
             timeState={timeState}
             isDemoData={!liveActivity}
-            isHdPreview={artMode === "hd"}
+            artMode={artMode}
             activeUsername={liveActivity?.username ?? null}
             isStaleData={Boolean(liveActivity?.stale)}
             usernameInput={usernameInput}
@@ -787,6 +797,7 @@ export function AlleyExperience() {
           {infoOpen && (
             <InfoPanel
               lightingMode={lightingMode}
+              artMode={artMode}
               timeState={timeState}
               preferredTimeZone={preferredTimeZone}
               showCreatorCredit={showCreatorCredit}
@@ -808,7 +819,7 @@ export function AlleyExperience() {
 
           <BottomHud
             activity={activity}
-            scene={scene}
+            moodVietnamese={hdScene ? hdScene.moodVietnamese : (scene?.moodVietnamese ?? "")}
             fixtureId={fixtureId}
             lightingMode={lightingMode}
             camera={camera}
@@ -830,7 +841,7 @@ export function AlleyExperience() {
                 : undefined
             }
             onReturnToDemo={liveActivity ? () => handleReturnToDemo(true) : undefined}
-            isHdPreview={artMode === "hd"}
+            artMode={artMode}
             onJumpToLandmark={artMode === "hd" ? handleJumpToLandmark : undefined}
             onZoomIn={handleZoomIn}
             onZoomOut={handleZoomOut}

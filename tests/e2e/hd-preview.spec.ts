@@ -79,23 +79,33 @@ async function diffRegion(
 }
 
 test.describe("GitHem Phase 2.1B.1 - Expanded HD Vietnamese Neighborhood (?art=hd)", () => {
-  test("keeps legacy / at 960x540 and loads expanded HD neighborhood at 2688x810", async ({ page }) => {
+  test("serves HD 2688x810 by default at /, keeps ?art=hd compatible, and preserves ?art=legacy at 960x540", async ({
+    page,
+  }) => {
     const errors: string[] = [];
     page.on("console", (msg) => {
       if (msg.type() === "error") errors.push(msg.text());
     });
 
-    await page.goto("/?freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
-    await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-world-width", "960");
-    await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-world-height", "540");
-
-    await page.goto("/?art=hd&freezeClock=1&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC");
+    // Default / -> HD 2688x810 with no prototype badge
+    await page.goto("/?freezeClock=1&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForHdReady(page);
     await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-world-width", "2688");
     await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-world-height", "810");
     await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-owner-visible", "true");
     await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-bus-girl-state", "waiting");
-    await expect(page.getByTestId("hd-preview-badge")).toBeVisible();
+    await expect(page.getByTestId("hd-preview-badge")).toHaveCount(0);
+
+    // Explicit ?art=hd -> backward-compatible HD
+    await page.goto("/?art=hd&freezeClock=1&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC");
+    await waitForHdReady(page);
+    await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-world-width", "2688");
+
+    // Explicit ?art=legacy -> preserved 960x540 fallback
+    await page.goto("/?art=legacy&freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
+    await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-world-width", "960");
+    await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-world-height", "540");
+    await expect(page.getByTestId("legacy-mode-badge")).toBeVisible();
     expect(errors).toEqual([]);
   });
 

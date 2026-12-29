@@ -5,20 +5,20 @@ import type { DemoFixtureId } from "@/domain/activity/fixtures";
 import { DEMO_FIXTURES } from "@/domain/activity/fixtures";
 import type { ActivityProfile } from "@/domain/activity/schema";
 import type { HdFocusPresetId } from "@/domain/preview-params";
-import type { AlleySceneModel, LightingMode } from "@/engine/scene-types";
+import type { LightingMode } from "@/engine/scene-types";
 import { HD_LANDMARK_PRESETS } from "@/hd/hd-scene";
 import type { CameraState } from "@/renderer/camera";
 
 interface BottomHudProps {
   activity: ActivityProfile;
-  scene: AlleySceneModel;
+  moodVietnamese: string;
   fixtureId: DemoFixtureId;
   lightingMode: LightingMode;
   camera: CameraState;
   summaryOpen: boolean;
   fixturesOpen: boolean;
   githubLoading?: boolean;
-  isHdPreview?: boolean;
+  artMode: "hd" | "legacy";
   onJumpToLandmark?: (id: HdFocusPresetId) => void;
   onToggleSummary: () => void;
   onToggleFixtures: () => void;
@@ -33,14 +33,14 @@ interface BottomHudProps {
 
 export function BottomHud({
   activity,
-  scene,
+  moodVietnamese,
   fixtureId,
   lightingMode,
   camera,
   summaryOpen,
   fixturesOpen,
   githubLoading = false,
-  isHdPreview = false,
+  artMode,
   onJumpToLandmark,
   onToggleSummary,
   onToggleFixtures,
@@ -129,7 +129,7 @@ export function BottomHud({
                 <h2 className="font-serif text-sm font-semibold">{activity.label}</h2>
               </div>
               <span className={`font-serif text-[11px] italic text-right ${muted}`}>
-                {scene.moodVietnamese}
+                {moodVietnamese}
               </span>
             </div>
 
@@ -282,7 +282,7 @@ export function BottomHud({
 
       {/* Bottom Right: Compact Touch-Friendly Camera Controls + optional HD Landmark Jumps */}
       <div className="pointer-events-auto flex flex-col items-end gap-1.5 self-end">
-        {isHdPreview && spotsOpen && onJumpToLandmark && (
+        {artMode === "hd" && spotsOpen && onJumpToLandmark && (
           <div
             role="region"
             aria-label="HD landmark jump menu"
@@ -308,7 +308,7 @@ export function BottomHud({
           data-testid="camera-controls"
           className={`flex w-fit items-center gap-1 rounded-sm border p-1 ${surface}`}
         >
-          {isHdPreview && onJumpToLandmark && (
+          {artMode === "hd" && onJumpToLandmark && (
             <button
               type="button"
               data-testid="hd-spots-toggle"

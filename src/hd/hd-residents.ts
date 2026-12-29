@@ -14,12 +14,18 @@ export interface HdResidentDefinition {
   sprites: readonly HdSpriteId[];
 }
 
+export type HdTimeTransitionReason =
+  | "initial_load"
+  | "hourly_tick"
+  | "timezone_change"
+  | "visibility_resume";
+
 export const HD_BUS_STOP_ANCHOR = {
   shelterX: 2448,
   shelterY: 598,
-  benchSeatX: 2426,
-  benchSeatY: 564,
-  boardX: 2448,
+  benchSeatX: 2436,
+  benchSeatY: 572,
+  boardX: 2373,
   boardY: 656,
 } as const;
 
@@ -79,19 +85,21 @@ export interface HdCafeOwnerRuntime {
   animTimeMs: number;
 }
 
-export type HdBusGirlState = "absent" | "waiting" | "boarding";
-export type HdBusPhase = "inactive" | "bus_arriving" | "boarding" | "bus_departing";
+export type HdBusGirlState = "absent" | "waiting" | "rising" | "boarding";
+export type HdBusPhase = "inactive" | "bus_arriving" | "boarding" | "doors_closing" | "bus_departing";
 
 export interface HdBusStopRuntime {
   residentId: "resident_bus_stop_girl";
   lastDate: string;
   lastHour: number;
+  lastTimeZone: string;
   departedForDate: string | null;
   girlState: HdBusGirlState;
   girlPose: "phone" | "read" | "walk";
   girlX: number;
   girlY: number;
   poseTimerMs: number;
+  riseProgressMs: number;
   busPhase: HdBusPhase;
   busX: number;
   busY: number;
@@ -123,17 +131,20 @@ export function createInitialBusStopRuntime(
   localDate: string,
   localHour: number,
   reducedMotion: boolean,
+  timeZone = "UTC",
 ): HdBusStopRuntime {
   const base: HdBusStopRuntime = {
     residentId: "resident_bus_stop_girl",
     lastDate: localDate,
     lastHour: localHour,
+    lastTimeZone: timeZone,
     departedForDate: null,
     girlState: "absent",
     girlPose: "phone",
     girlX: HD_BUS_STOP_ANCHOR.benchSeatX,
     girlY: HD_BUS_STOP_ANCHOR.benchSeatY,
     poseTimerMs: 0,
+    riseProgressMs: 0,
     busPhase: "inactive",
     busX: HD_BUS_BAY_LANE.spawnX,
     busY: HD_BUS_BAY_LANE.y,
@@ -142,28 +153,45 @@ export function createInitialBusStopRuntime(
   };
   return reconcileBusStopForTime(base, localDate, localHour, {
     isInitialLoad: true,
+    reason: "initial_load",
+    timeZone,
     reducedMotion,
   });
 }
 
 /**
  * Pure deterministic reconciliation for the permanent bus-stop resident & city bus.
+ * Distinguishes initial_load, hourly_tick, timezone_change, and visibility_resume:
  * - Before 06:00: absent
- * - 06:00-17:59: waiting at bench
- * - Transition crossing < 18 -> === 18 (same localDate, not initial load, not already departed):
- *   triggers bus arrival -> boarding -> departure sequence once per day.
- * - Reloading at/after 18:00 initializes her as absent without replaying departure.
+ * - 06:00-17:59: waiting at bench (UNLESS departedForDate === localDate on the same date
+ *   and same timezone, preventing duplicate departures after backward clock adjustments)
+ * - Live departure triggers strictly on reason === "hourly_tick" when crossing < 18 -> === 18
+ *   on the same localDate and timeZone without reduced motion.
+ * - Initial load or timezone change at/after 18:00 reconciles directly to absent with no replay.
  */
 export function reconcileBusStopForTime(
   prev: HdBusStopRuntime,
   localDate: string,
   localHour: number,
-  options: { isInitialLoad: boolean; reducedMotion: boolean },
+  options: {
+    isInitialLoad?: boolean;
+    reducedMotion: boolean;
+    reason?: HdTimeTransitionReason;
+    timeZone?: string;
+  },
 ): HdBusStopRuntime {
+  const reason: HdTimeTransitionReason =
+    options.reason ?? (options.isInitialLoad ? "initial_load" : "hourly_tick");
+  const timeZone = options.timeZone ?? prev.lastTimeZone;
   const dateChanged = prev.lastDate !== localDate;
+  const timeZoneChanged = prev.lastTimeZone !== timeZone;
+  const shouldClearDeparture = dateChanged || timeZoneChanged;
+  const nextDepartedForDate = shouldClearDeparture ? null : prev.departedForDate;
+
   const crossedTo18 =
-    !options.isInitialLoad &&
+    reason === "hourly_tick" &&
     !dateChanged &&
+    !timeZoneChanged &&
     prev.lastHour < 18 &&
     localHour === 18 &&
     prev.departedForDate !== localDate;
@@ -173,11 +201,13 @@ export function reconcileBusStopForTime(
       ...prev,
       lastDate: localDate,
       lastHour: localHour,
-      departedForDate: null,
+      lastTimeZone: timeZone,
+      departedForDate: nextDepartedForDate,
       girlState: "absent",
       girlPose: "phone",
       girlX: HD_BUS_STOP_ANCHOR.benchSeatX,
       girlY: HD_BUS_STOP_ANCHOR.benchSeatY,
+      riseProgressMs: 0,
       busPhase: "inactive",
       busX: HD_BUS_BAY_LANE.spawnX,
       boardingWaitMs: 0,
@@ -185,15 +215,37 @@ export function reconcileBusStopForTime(
   }
 
   if (localHour < 18) {
+    if (nextDepartedForDate === localDate) {
+      // Same date & same timezone backward clock drift after already departing today:
+      // NEVER clear departedForDate or re-seat her to replay 18:00.
+      return {
+        ...prev,
+        lastDate: localDate,
+        lastHour: localHour,
+        lastTimeZone: timeZone,
+        departedForDate: nextDepartedForDate,
+        girlState: "absent",
+        girlPose: "phone",
+        girlX: HD_BUS_STOP_ANCHOR.benchSeatX,
+        girlY: HD_BUS_STOP_ANCHOR.benchSeatY,
+        riseProgressMs: 0,
+        busPhase: "inactive",
+        busX: HD_BUS_BAY_LANE.spawnX,
+        boardingWaitMs: 0,
+      };
+    }
+
     return {
       ...prev,
       lastDate: localDate,
       lastHour: localHour,
-      departedForDate: dateChanged ? null : prev.departedForDate === localDate ? null : prev.departedForDate,
+      lastTimeZone: timeZone,
+      departedForDate: nextDepartedForDate,
       girlState: "waiting",
       girlPose: prev.girlState === "waiting" ? prev.girlPose : "phone",
       girlX: HD_BUS_STOP_ANCHOR.benchSeatX,
       girlY: HD_BUS_STOP_ANCHOR.benchSeatY,
+      riseProgressMs: 0,
       busPhase: "inactive",
       busX: HD_BUS_BAY_LANE.spawnX,
       boardingWaitMs: 0,
@@ -206,11 +258,13 @@ export function reconcileBusStopForTime(
       ...prev,
       lastDate: localDate,
       lastHour: localHour,
+      lastTimeZone: timeZone,
       departedForDate: localDate,
       girlState: "waiting",
       girlPose: "phone",
       girlX: HD_BUS_STOP_ANCHOR.benchSeatX,
       girlY: HD_BUS_STOP_ANCHOR.benchSeatY,
+      riseProgressMs: 0,
       busPhase: "bus_arriving",
       busX: HD_BUS_BAY_LANE.spawnX,
       busY: HD_BUS_BAY_LANE.y,
@@ -220,30 +274,39 @@ export function reconcileBusStopForTime(
 
   // Already running a live departure sequence for today? Leave it undisturbed!
   if (
-    !options.isInitialLoad &&
+    reason !== "initial_load" &&
+    reason !== "timezone_change" &&
     !dateChanged &&
+    !timeZoneChanged &&
     localHour === 18 &&
     prev.departedForDate === localDate &&
     prev.busPhase !== "inactive"
   ) {
-    return { ...prev, lastHour: localHour };
+    return { ...prev, lastHour: localHour, lastTimeZone: timeZone };
   }
 
-  // Initial load at >= 18:00, skipped tab past 18:59, reduced-motion, or already departed
+  // Initial load at >= 18:00, manual timezone change, skipped tab past 18:59, reduced-motion, or already departed
   return {
     ...prev,
     lastDate: localDate,
     lastHour: localHour,
+    lastTimeZone: timeZone,
     departedForDate: localDate,
     girlState: "absent",
     girlPose: "phone",
     girlX: HD_BUS_STOP_ANCHOR.benchSeatX,
     girlY: HD_BUS_STOP_ANCHOR.benchSeatY,
+    riseProgressMs: 0,
     busPhase: "inactive",
     busX: HD_BUS_BAY_LANE.spawnX,
     boardingWaitMs: 0,
   };
 }
+
+const RISE_DURATION_MS = 260;
+const STAND_FRONT_Y = HD_BUS_STOP_ANCHOR.benchSeatY + 28; // 600, standing cleanly on sidewalk in front of bench
+const DOOR_PAUSE_MS = 220;
+const DOORS_CLOSING_MS = 340;
 
 export function stepBusStopSequence(state: HdBusStopRuntime, dtMs: number): void {
   state.animTimeMs += dtMs;
@@ -267,19 +330,32 @@ export function stepBusStopSequence(state: HdBusStopRuntime, dtMs: number): void
     if (state.busX <= HD_BUS_BAY_LANE.stopX) {
       state.busX = HD_BUS_BAY_LANE.stopX;
       state.busPhase = "boarding";
-      state.girlState = "boarding";
+      state.girlState = "rising";
       state.girlPose = "walk";
+      state.riseProgressMs = 0;
       state.boardingWaitMs = 0;
     }
     return;
   }
 
   if (state.busPhase === "boarding") {
+    if (state.girlState === "rising") {
+      state.riseProgressMs = Math.min(RISE_DURATION_MS, state.riseProgressMs + dtMs);
+      const t = state.riseProgressMs / RISE_DURATION_MS;
+      state.girlX = HD_BUS_STOP_ANCHOR.benchSeatX;
+      state.girlY = HD_BUS_STOP_ANCHOR.benchSeatY + (STAND_FRONT_Y - HD_BUS_STOP_ANCHOR.benchSeatY) * t;
+      if (state.riseProgressMs >= RISE_DURATION_MS) {
+        state.girlState = "boarding";
+        state.girlY = STAND_FRONT_Y;
+      }
+      return;
+    }
+
     const dx = HD_BUS_STOP_ANCHOR.boardX - state.girlX;
     const dy = HD_BUS_STOP_ANCHOR.boardY - state.girlY;
     const dist = Math.hypot(dx, dy);
     if (dist > 2) {
-      const step = Math.min(dist, 54 * dtSec);
+      const step = Math.min(dist, 56 * dtSec);
       state.girlX += (dx / dist) * step;
       state.girlY += (dy / dist) * step;
       return;
@@ -287,8 +363,17 @@ export function stepBusStopSequence(state: HdBusStopRuntime, dtMs: number): void
     state.girlX = HD_BUS_STOP_ANCHOR.boardX;
     state.girlY = HD_BUS_STOP_ANCHOR.boardY;
     state.boardingWaitMs += dtMs;
-    if (state.boardingWaitMs >= 450) {
+    if (state.boardingWaitMs >= DOOR_PAUSE_MS) {
       state.girlState = "absent";
+      state.busPhase = "doors_closing";
+      state.boardingWaitMs = 0;
+    }
+    return;
+  }
+
+  if (state.busPhase === "doors_closing") {
+    state.boardingWaitMs += dtMs;
+    if (state.boardingWaitMs >= DOORS_CLOSING_MS) {
       state.busPhase = "bus_departing";
       state.boardingWaitMs = 0;
     }

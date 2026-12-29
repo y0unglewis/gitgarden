@@ -64,22 +64,29 @@ describe("Phase 2.1B Persistent Resident Architecture & Bus-Stop Schedule", () =
     });
     expect(state.busX).toBe(busXBefore);
 
-    // Advance until bus stops -> boarding begins
+    // Advance until bus stops -> rising begins with open doors
     let ticks = 0;
     while (state.busPhase === "bus_arriving" && ticks++ < 200) {
       stepBusStopSequence(state, 50);
     }
     expect(state.busPhase).toBe("boarding");
-    expect(state.girlState).toBe("boarding");
+    expect(state.girlState).toBe("rising");
     expect(state.busX).toBe(HD_BUS_BAY_LANE.stopX);
 
-    // Girl walks safely on sidewalk (<= HD_SIDEWALK_MAX_Y) and boards bus
+    // Girl rises from bench and walks safely on sidewalk (<= HD_SIDEWALK_MAX_Y) to front door
     ticks = 0;
     while (state.busPhase === "boarding" && ticks++ < 200) {
       stepBusStopSequence(state, 50);
       expect(state.girlY).toBeLessThanOrEqual(HD_SIDEWALK_MAX_Y);
     }
     expect(state.girlState).toBe("absent");
+    expect(state.busPhase).toBe("doors_closing");
+
+    // Doors finish closing before bus accelerates away
+    ticks = 0;
+    while (state.busPhase === "doors_closing" && ticks++ < 50) {
+      stepBusStopSequence(state, 50);
+    }
     expect(state.busPhase).toBe("bus_departing");
 
     // Bus departs cleanly past despawnX -> inactive

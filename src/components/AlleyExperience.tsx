@@ -28,6 +28,7 @@ import { buildAlleyScene } from "@/engine/alley-engine";
 import type { InteractiveSpot } from "@/engine/scene-types";
 import { SCENE_HEIGHT, SCENE_WIDTH } from "@/engine/tilemap";
 import { HD_WORLD_HEIGHT, HD_WORLD_WIDTH } from "@/hd/hd-registry";
+import type { HdTimeTransitionReason } from "@/hd/hd-residents";
 import { buildHdCafeScene, HD_LANDMARK_PRESETS } from "@/hd/hd-scene";
 import {
   clampCamera,
@@ -70,6 +71,8 @@ export function AlleyExperience() {
 
   const [preferredTimeZone, setPreferredTimeZone] = useState<string | null>(null);
   const [timeState, setTimeState] = useState<LocalTimeSnapshot>(SSR_DEFAULT_TIME);
+  const [timeTransitionReason, setTimeTransitionReason] =
+    useState<HdTimeTransitionReason>("initial_load");
   const [focusMode, setFocusMode] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [fixturesOpen, setFixturesOpen] = useState(false);
@@ -332,6 +335,7 @@ export function AlleyExperience() {
       setPreferredTimeZone(initialTz);
 
       const now = preview.pinnedTime ?? new Date();
+      setTimeTransitionReason("initial_load");
       setTimeState(getLocalTimeSnapshot(now, initialTz));
 
       const storedCredit = window.localStorage.getItem(SITE_CONFIG.storageKeys.showCreatorCredit);
@@ -394,13 +398,14 @@ export function AlleyExperience() {
       }
     };
 
-    const refreshAndSchedule = () => {
+    const refreshAndSchedule = (reason: HdTimeTransitionReason) => {
       if (disposed) return;
       clearTimer();
 
       const activeTz = timeZonePrefRef.current;
       const now = pinnedTimeRef.current ?? new Date();
       const next = getLocalTimeSnapshot(now, activeTz);
+      setTimeTransitionReason(reason);
       setTimeState((prev) =>
         prev.isoDate === next.isoDate &&
         prev.hour === next.hour &&
@@ -415,18 +420,18 @@ export function AlleyExperience() {
         return;
       }
       const delayMs = computeMsUntilNextHourBoundary(now, activeTz);
-      timerId = window.setTimeout(refreshAndSchedule, delayMs);
+      timerId = window.setTimeout(() => refreshAndSchedule("hourly_tick"), delayMs);
     };
 
-    const bootstrapId = window.setTimeout(refreshAndSchedule, 0);
+    const bootstrapId = window.setTimeout(() => refreshAndSchedule("initial_load"), 0);
 
     const onVisibility = () => {
       if (!document.hidden) {
-        refreshAndSchedule();
+        refreshAndSchedule("visibility_resume");
       }
     };
     const onFocus = () => {
-      refreshAndSchedule();
+      refreshAndSchedule("visibility_resume");
     };
 
     document.addEventListener("visibilitychange", onVisibility);
@@ -447,6 +452,7 @@ export function AlleyExperience() {
     setPreferredTimeZone(cleaned);
     saveStoredTimeZone(SITE_CONFIG.storageKeys.timezone, cleaned);
     const now = pinnedTimeRef.current ?? new Date();
+    setTimeTransitionReason("timezone_change");
     setTimeState(getLocalTimeSnapshot(now, cleaned));
   }, []);
 
@@ -697,6 +703,8 @@ export function AlleyExperience() {
           fixtureId={liveActivity ? `github:${liveActivity.username}` : fixtureId}
           localDate={timeState.isoDate}
           localHour={timeState.hour}
+          timeZone={timeState.timeZone}
+          timeTransitionReason={timeTransitionReason}
           camera={camera}
           viewportW={viewport.width}
           viewportH={viewport.height}

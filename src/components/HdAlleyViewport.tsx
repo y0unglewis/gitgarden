@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { InteractiveSpot } from "@/engine/scene-types";
 import { HdAssetLoader, type LoadedHdAtlas } from "@/hd/hd-loader";
 import { HD_WORLD_HEIGHT, HD_WORLD_WIDTH } from "@/hd/hd-registry";
+import type { HdTimeTransitionReason } from "@/hd/hd-residents";
 import { blitHdWorldToViewport, HdWorldRenderCache, type HdVisibleRange } from "@/hd/hd-renderer";
 import type { HdSceneModel } from "@/hd/hd-scene";
 import {
@@ -29,6 +30,8 @@ interface HdAlleyViewportProps {
   fixtureId: string;
   localDate: string;
   localHour: number;
+  timeZone: string;
+  timeTransitionReason: HdTimeTransitionReason;
   camera: CameraState;
   viewportW: number;
   viewportH: number;
@@ -53,6 +56,8 @@ export function HdAlleyViewport({
   fixtureId,
   localDate,
   localHour,
+  timeZone,
+  timeTransitionReason,
   camera,
   viewportW,
   viewportH,
@@ -68,7 +73,7 @@ export function HdAlleyViewport({
   const cameraRef = useRef<CameraState>(camera);
   const viewportRef = useRef({ width: viewportW, height: viewportH });
   const sceneRef = useRef<HdSceneModel>(scene);
-  const timeRef = useRef({ localDate, localHour });
+  const timeRef = useRef({ localDate, localHour, timeZone, timeTransitionReason });
   const simRef = useRef<{ seed: number; state: HdSimulationState } | null>(null);
   const hoveredSpotRef = useRef<InteractiveSpot | null>(null);
   const renderCountRef = useRef(0);
@@ -96,7 +101,7 @@ export function HdAlleyViewport({
   cameraRef.current = camera;
   viewportRef.current = { width: viewportW, height: viewportH };
   sceneRef.current = scene;
-  timeRef.current = { localDate, localHour };
+  timeRef.current = { localDate, localHour, timeZone, timeTransitionReason };
   onCameraChangeRef.current = onCameraChange;
 
   const updateCanvasMetrics = useCallback((sim: HdSimulationState, renderMs: number) => {
@@ -112,7 +117,9 @@ export function HdAlleyViewport({
     canvas.dataset.ownerVisible = sim.residents.cafeOwner.present ? "true" : "false";
     canvas.dataset.ownerAction = sim.residents.cafeOwner.action;
     canvas.dataset.busGirlState = sim.residents.busStop.girlState;
+    canvas.dataset.girlPose = sim.residents.busStop.girlPose;
     canvas.dataset.busPhase = sim.residents.busStop.busPhase;
+    canvas.dataset.busDoors = sim.residents.busStop.busPhase === "boarding" ? "open" : "closed";
     canvas.dataset.busX = String(Math.round(sim.residents.busStop.busX));
   }, [reducedMotion, freezeClock]);
 
@@ -253,6 +260,7 @@ export function HdAlleyViewport({
         state: createInitialHdSimulation(sceneRef.current, {
           localDate: timeRef.current.localDate,
           localHour: timeRef.current.localHour,
+          timeZone: timeRef.current.timeZone,
           reducedMotion,
         }),
       };
@@ -305,11 +313,13 @@ export function HdAlleyViewport({
     if (!atlas || !cacheRef.current || !simRef.current) return;
     const sim = simRef.current.state;
     reconcileHdSimulationTime(sim, sceneRef.current, localDate, localHour, {
-      isInitialLoad: false,
+      isInitialLoad: timeTransitionReason === "initial_load",
+      reason: timeTransitionReason,
+      timeZone,
       reducedMotion,
     });
     paintCurrent(sim, atlas, true);
-  }, [localDate, localHour, scene.lightingMode, atlas, reducedMotion, paintCurrent]);
+  }, [localDate, localHour, timeZone, timeTransitionReason, scene.lightingMode, atlas, reducedMotion, paintCurrent]);
 
   // Re-render visible slice cleanly whenever camera pans/zooms or viewport resizes
   useEffect(() => {

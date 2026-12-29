@@ -11,12 +11,14 @@ import {
   createInitialCafeOwner,
   getBusGirlSpriteId,
   getOwnerSpriteId,
+  HD_BUS_STOP_ANCHOR,
   isCafeOwnerScheduled,
   reconcileBusStopForTime,
   stepBusStopSequence,
   stepCafeOwnerResident,
   type HdBusStopRuntime,
   type HdCafeOwnerRuntime,
+  type HdTimeTransitionReason,
 } from "./hd-residents";
 
 export const HD_SIMULATION_CAPS = {
@@ -146,16 +148,17 @@ export function assignDeterministicWardrobes(
 
 export function createInitialHdSimulation(
   scene: HdSceneModel,
-  timeOptions: { localDate?: string; localHour?: number; reducedMotion?: boolean } = {},
+  timeOptions: { localDate?: string; localHour?: number; timeZone?: string; reducedMotion?: boolean } = {},
 ): HdSimulationState {
   const rng = createRng(scene.seeds.populationSeed);
   const localDate = timeOptions.localDate ?? "2026-05-10";
   const localHour = timeOptions.localHour ?? 12;
+  const timeZone = timeOptions.timeZone ?? "UTC";
   const reducedMotion = timeOptions.reducedMotion ?? false;
 
   const residents: HdResidentsRuntime = {
     cafeOwner: createInitialCafeOwner(localHour, scene.cafeOpen),
-    busStop: createInitialBusStopRuntime(localDate, localHour, reducedMotion),
+    busStop: createInitialBusStopRuntime(localDate, localHour, reducedMotion, timeZone),
   };
 
   const npcs: HdNpcActor[] = [];
@@ -345,7 +348,12 @@ export function reconcileHdSimulationTime(
   scene: HdSceneModel,
   localDate: string,
   localHour: number,
-  options: { isInitialLoad?: boolean; reducedMotion?: boolean } = {},
+  options: {
+    isInitialLoad?: boolean;
+    reducedMotion?: boolean;
+    reason?: HdTimeTransitionReason;
+    timeZone?: string;
+  } = {},
 ): HdSimulationState {
   state.residents.cafeOwner.present = isCafeOwnerScheduled(localHour);
   if (!scene.cafeOpen && state.residents.cafeOwner.present) {
@@ -358,6 +366,8 @@ export function reconcileHdSimulationTime(
     {
       isInitialLoad: options.isInitialLoad ?? false,
       reducedMotion: options.reducedMotion ?? false,
+      reason: options.reason,
+      timeZone: options.timeZone,
     },
   );
   return state;
@@ -514,6 +524,8 @@ export function projectHdSimulationEntities(state: HdSimulationState): HdSceneEn
   const busStop = state.residents.busStop;
   if (busStop.girlState !== "absent") {
     const spriteId = getBusGirlSpriteId(busStop.girlPose);
+    const walkingLeft =
+      busStop.girlState === "boarding" && HD_BUS_STOP_ANCHOR.boardX < busStop.girlX;
     out.push({
       id: busStop.residentId,
       spriteId,
@@ -521,9 +533,12 @@ export function projectHdSimulationEntities(state: HdSimulationState): HdSceneEn
       renderPass: "ySorted",
       x: Math.round(busStop.girlX),
       y: Math.round(busStop.girlY),
-      sortY: busStop.girlState === "boarding" ? Math.round(busStop.girlY) : 564,
+      sortY:
+        busStop.girlState === "waiting"
+          ? HD_BUS_STOP_ANCHOR.benchSeatY
+          : Math.round(busStop.girlY),
       layerOrder: 2,
-      flipX: false,
+      flipX: walkingLeft,
       staticFrame: frameFor(spriteId, busStop.animTimeMs),
     });
   }

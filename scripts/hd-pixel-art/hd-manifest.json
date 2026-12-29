@@ -1,7 +1,7 @@
 {
   "worldWidth": 2688,
   "worldHeight": 810,
-  "totalBytes": 2520636,
+  "totalBytes": 908498,
   "sheets": {
     "hdSkyline": {
       "id": "hdSkyline",
@@ -9,7 +9,7 @@
       "fileName": "hd-skyline-sheet.png",
       "width": 1448,
       "height": 626,
-      "bytes": 556500
+      "bytes": 202788
     },
     "hdCafeArch": {
       "id": "hdCafeArch",
@@ -17,7 +17,7 @@
       "fileName": "hd-cafe-arch-sheet.png",
       "width": 914,
       "height": 556,
-      "bytes": 274117
+      "bytes": 99701
     },
     "hdLeftArch": {
       "id": "hdLeftArch",
@@ -25,7 +25,7 @@
       "fileName": "hd-left-arch-sheet.png",
       "width": 952,
       "height": 550,
-      "bytes": 637367
+      "bytes": 232106
     },
     "hdRightArch": {
       "id": "hdRightArch",
@@ -33,7 +33,7 @@
       "fileName": "hd-right-arch-sheet.png",
       "width": 948,
       "height": 1062,
-      "bytes": 680667
+      "bytes": 245178
     },
     "hdProps": {
       "id": "hdProps",
@@ -41,7 +41,7 @@
       "fileName": "hd-props-sheet.png",
       "width": 940,
       "height": 308,
-      "bytes": 85691
+      "bytes": 30425
     },
     "hdCharacters": {
       "id": "hdCharacters",
@@ -49,7 +49,7 @@
       "fileName": "hd-characters-sheet.png",
       "width": 960,
       "height": 302,
-      "bytes": 115131
+      "bytes": 39408
     },
     "hdWardrobe": {
       "id": "hdWardrobe",
@@ -57,7 +57,7 @@
       "fileName": "hd-wardrobe-sheet.png",
       "width": 1032,
       "height": 296,
-      "bytes": 107736
+      "bytes": 37369
     },
     "hdGroundFg": {
       "id": "hdGroundFg",
@@ -65,7 +65,7 @@
       "fileName": "hd-ground-and-fg-sheet.png",
       "width": 956,
       "height": 278,
-      "bytes": 63427
+      "bytes": 21523
     }
   },
   "sprites": {

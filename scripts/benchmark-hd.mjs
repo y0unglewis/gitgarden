@@ -166,6 +166,36 @@ async function benchModeRepeated(browser, label, query, viewport, dpr = 1, runs 
   };
 }
 
+async function measureColdLoad(browser, label, query, expectedPrefix, forbiddenPrefix) {
+  const ctx = await browser.newContext({ viewport: { width: 1366, height: 768 }, deviceScaleFactor: 1 });
+  const page = await ctx.newPage();
+  const t0 = Date.now();
+  await page.goto(`${URL_BASE}/${query}`);
+  await page.locator('[data-testid="alley-canvas"][data-ready="true"]').waitFor({ timeout: 20_000 });
+  const readyMs = Date.now() - t0;
+
+  const stats = await page.evaluate(
+    ({ exp, forb }) => {
+      const entries = performance.getEntriesByType("resource");
+      const pngs = entries.filter((e) => e.name.includes(".png"));
+      const expected = pngs.filter((e) => e.name.includes(exp));
+      const leaked = pngs.filter((e) => e.name.includes(forb));
+      const transferBytes = expected.reduce((s, e) => s + (e.transferSize || e.encodedBodySize || 0), 0);
+      const maxLoadMs = expected.reduce((m, e) => Math.max(m, e.duration || 0), 0);
+      return {
+        sheetCount: expected.length,
+        leakedCrossRendererSheets: leaked.length,
+        transferBytes,
+        transferKB: Math.round((transferBytes / 1024) * 10) / 10,
+        maxSheetDurationMs: Math.round(maxLoadMs * 10) / 10,
+      };
+    },
+    { exp: expectedPrefix, forb: forbiddenPrefix },
+  );
+  await ctx.close();
+  return { label, readyMs, ...stats };
+}
+
 async function main() {
   const legacyBytes = dirBytes(path.resolve(process.cwd(), "public/assets/alley-v1"));
   const hdBytes = dirBytes(path.resolve(process.cwd(), "public/assets/hd-v1"));
@@ -191,21 +221,38 @@ async function main() {
     args: ["--enable-precise-memory-info"],
   });
   try {
+    const coldLoad = [
+      await measureColdLoad(
+        browser,
+        "hd-default-cold-load",
+        "?fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC",
+        "/assets/hd-v1/",
+        "/assets/alley-v1/",
+      ),
+      await measureColdLoad(
+        browser,
+        "legacy-fallback-cold-load",
+        "?art=legacy&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC",
+        "/assets/alley-v1/",
+        "/assets/hd-v1/",
+      ),
+    ];
+
     const configs = [
-      ["legacy-desktop-1x-dusk", "?fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC", { width: 1366, height: 768 }, 1],
-      ["hd-desktop-1x-dusk", "?art=hd&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC", { width: 1366, height: 768 }, 1],
-      ["legacy-desktop-1x-day", "?fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC", { width: 1366, height: 768 }, 1],
-      ["hd-desktop-1x-day", "?art=hd&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC", { width: 1366, height: 768 }, 1],
-      ["legacy-mobile-2x-dusk", "?fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC", { width: 375, height: 812 }, 2],
-      ["hd-mobile-2x-dusk", "?art=hd&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC", { width: 375, height: 812 }, 2],
-      ["legacy-mobile-2x-day", "?fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC", { width: 375, height: 812 }, 2],
-      ["hd-mobile-2x-day", "?art=hd&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC", { width: 375, height: 812 }, 2],
+      ["legacy-desktop-1x-dusk", "?art=legacy&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC", { width: 1366, height: 768 }, 1],
+      ["hd-desktop-1x-dusk", "?fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC", { width: 1366, height: 768 }, 1],
+      ["legacy-desktop-1x-day", "?art=legacy&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC", { width: 1366, height: 768 }, 1],
+      ["hd-desktop-1x-day", "?fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC", { width: 1366, height: 768 }, 1],
+      ["legacy-mobile-2x-dusk", "?art=legacy&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC", { width: 375, height: 812 }, 2],
+      ["hd-mobile-2x-dusk", "?fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC", { width: 375, height: 812 }, 2],
+      ["legacy-mobile-2x-day", "?art=legacy&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC", { width: 375, height: 812 }, 2],
+      ["hd-mobile-2x-day", "?fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC", { width: 375, height: 812 }, 2],
     ];
     const results = [];
     for (const [label, query, viewport, dpr] of configs) {
       results.push(await benchModeRepeated(browser, label, query, viewport, dpr, 2));
     }
-    console.log(JSON.stringify({ benchmarks: results }, null, 2));
+    console.log(JSON.stringify({ coldLoad, benchmarks: results }, null, 2));
   } finally {
     await browser.close();
   }

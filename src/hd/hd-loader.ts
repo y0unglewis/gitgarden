@@ -6,9 +6,21 @@ export interface LoadedHdAtlas {
   status: "ready" | "error";
 }
 
+const LOAD_PRIORITY_ORDER: readonly HdSheetId[] = [
+  "hdCafeArch",
+  "hdSkyline",
+  "hdGroundFg",
+  "hdProps",
+  "hdCharacters",
+  "hdLeftArch",
+  "hdRightArch",
+  "hdWardrobe",
+];
+
 /**
- * Decodes and caches the 8 modular HD sprite sheets with explicit ready/error state
- * and retry support.
+ * Decodes and caches the 8 modular HD sprite sheets in cafe-first priority order
+ * with async decode settling, deduplicated in-flight promises, explicit ready/error
+ * state, and retry support.
  */
 export class HdAssetLoader {
   private readonly cache = new Map<HdSheetId, HTMLImageElement>();
@@ -17,8 +29,12 @@ export class HdAssetLoader {
   private retryAttempt = 0;
 
   public async loadAll(): Promise<LoadedHdAtlas> {
-    const ids = Object.keys(HD_ASSET_SHEETS) as HdSheetId[];
-    await Promise.all(ids.map((id) => this.loadSheet(id)));
+    const known = Object.keys(HD_ASSET_SHEETS) as HdSheetId[];
+    const prioritized = LOAD_PRIORITY_ORDER.filter((id) => known.includes(id));
+    for (const id of known) {
+      if (!prioritized.includes(id)) prioritized.push(id);
+    }
+    await Promise.all(prioritized.map((id) => this.loadSheet(id)));
     return this.getAtlas();
   }
 
@@ -61,10 +77,17 @@ export class HdAssetLoader {
       const img = new Image();
       img.decoding = "async";
       img.onload = () => {
-        this.cache.set(id, img);
-        this.failed.delete(id);
-        this.inflight.delete(id);
-        resolve();
+        const settle = () => {
+          this.cache.set(id, img);
+          this.failed.delete(id);
+          this.inflight.delete(id);
+          resolve();
+        };
+        if (typeof img.decode === "function") {
+          void img.decode().catch(() => undefined).then(settle);
+        } else {
+          settle();
+        }
       };
       img.onerror = () => {
         this.failed.add(id);

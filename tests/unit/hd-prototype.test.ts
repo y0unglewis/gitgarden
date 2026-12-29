@@ -57,24 +57,30 @@ function decodeRgbaPng(filePath: string): RgbaImage {
   const height = buf.readUInt32BE(20);
   const bitDepth = buf[24];
   const colorType = buf[25];
-  if (bitDepth !== 8 || colorType !== 6) {
-    throw new Error(`Expected 8-bit RGBA PNG, got bitDepth=${bitDepth} colorType=${colorType}`);
+  if (bitDepth !== 8 || (colorType !== 6 && colorType !== 3)) {
+    throw new Error(`Expected 8-bit RGBA or indexed PNG, got bitDepth=${bitDepth} colorType=${colorType}`);
   }
   const idatChunks: Buffer[] = [];
+  let plte: Buffer | null = null;
+  let trns: Buffer | null = null;
   let offset = 8;
   while (offset < buf.length) {
     const length = buf.readUInt32BE(offset);
     const type = buf.toString("ascii", offset + 4, offset + 8);
-    if (type === "IDAT") {
+    if (type === "PLTE") {
+      plte = buf.subarray(offset + 8, offset + 8 + length);
+    } else if (type === "tRNS") {
+      trns = buf.subarray(offset + 8, offset + 8 + length);
+    } else if (type === "IDAT") {
       idatChunks.push(buf.subarray(offset + 8, offset + 8 + length));
     }
     if (type === "IEND") break;
     offset += 12 + length;
   }
   const raw = zlib.inflateSync(Buffer.concat(idatChunks));
-  const bpp = 4;
+  const bpp = colorType === 6 ? 4 : 1;
   const stride = width * bpp;
-  const data = new Uint8Array(width * height * bpp);
+  const decoded = new Uint8Array(width * height * bpp);
 
   for (let y = 0; y < height; y++) {
     const filter = raw[y * (stride + 1)]!;
@@ -82,16 +88,33 @@ function decodeRgbaPng(filePath: string): RgbaImage {
     const dstStart = y * stride;
     for (let i = 0; i < stride; i++) {
       const x = raw[rowStart + i]!;
-      const a = i >= bpp ? data[dstStart + i - bpp]! : 0;
-      const b = y > 0 ? data[dstStart - stride + i]! : 0;
-      const c = y > 0 && i >= bpp ? data[dstStart - stride + i - bpp]! : 0;
+      const a = i >= bpp ? decoded[dstStart + i - bpp]! : 0;
+      const b = y > 0 ? decoded[dstStart - stride + i]! : 0;
+      const c = y > 0 && i >= bpp ? decoded[dstStart - stride + i - bpp]! : 0;
       let val = x;
       if (filter === 1) val = (x + a) & 0xff;
       else if (filter === 2) val = (x + b) & 0xff;
       else if (filter === 3) val = (x + ((a + b) >> 1)) & 0xff;
       else if (filter === 4) val = (x + paethPredictor(a, b, c)) & 0xff;
-      data[dstStart + i] = val;
+      decoded[dstStart + i] = val;
     }
+  }
+
+  if (colorType === 6) {
+    return { width, height, data: decoded };
+  }
+  if (!plte) {
+    throw new Error(`Indexed PNG missing PLTE chunk: ${filePath}`);
+  }
+  const data = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i++) {
+    const idx = decoded[i]!;
+    const pOff = idx * 3;
+    const dOff = i * 4;
+    data[dOff] = plte[pOff] ?? 0;
+    data[dOff + 1] = plte[pOff + 1] ?? 0;
+    data[dOff + 2] = plte[pOff + 2] ?? 0;
+    data[dOff + 3] = trns && idx < trns.length ? trns[idx]! : 255;
   }
   return { width, height, data };
 }

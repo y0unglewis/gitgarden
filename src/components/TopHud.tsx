@@ -7,6 +7,7 @@ import type { LightingMode } from "@/engine/scene-types";
 export interface GitHubStatusBanner {
   kind: "loading" | "error" | "stale" | "info";
   message: string;
+  retryable?: boolean;
 }
 
 interface TopHudProps {
@@ -29,6 +30,7 @@ interface TopHudProps {
   onSubmitUsername: (raw: string) => void;
   onReturnToDemo: () => void;
   onShareLink: () => void;
+  onRetryGitHub: () => void;
   onDismissStatus: () => void;
   onToggleFullscreen: () => void;
   onEnterFocusMode: () => void;
@@ -56,6 +58,7 @@ export function TopHud({
   onSubmitUsername,
   onReturnToDemo,
   onShareLink,
+  onRetryGitHub,
   onDismissStatus,
   onToggleFullscreen,
   onEnterFocusMode,
@@ -173,12 +176,12 @@ export function TopHud({
               onChange={(e) => onUsernameInputChange(e.target.value)}
               data-testid="github-username-input"
               aria-label="GitHub username"
-              placeholder="GitHub username"
+              placeholder="Enter GitHub username"
               maxLength={39}
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
-              className={`min-h-[34px] sm:min-h-[26px] w-[112px] sm:w-[140px] rounded-sm border px-2 py-0.5 font-mono text-[11px] focus:outline-none focus:ring-1 ${
+              className={`min-h-[34px] sm:min-h-[26px] w-[132px] sm:w-[156px] rounded-sm border px-2 py-0.5 font-mono text-[11px] focus:outline-none focus:ring-1 ${
                 isDark
                   ? "border-[#3c4a66] bg-[#141a28]/90 text-[#ece4d5] placeholder:text-[#8490a8] focus:ring-[#e8b863]"
                   : "border-[#c4ab8a] bg-[#fffaf0]/95 text-[#241b15] placeholder:text-[#8a7562] focus:ring-[#b4462c]"
@@ -241,14 +244,27 @@ export function TopHud({
             }`}
           >
             <span>{githubStatus?.message ?? shareNotice}</span>
-            <button
-              type="button"
-              onClick={onDismissStatus}
-              aria-label="Dismiss status message"
-              className="shrink-0 rounded-sm px-1 font-mono text-[10px] opacity-80 hover:opacity-100"
-            >
-              x
-            </button>
+            <div className="flex shrink-0 items-center gap-1">
+              {githubStatus?.kind === "error" && githubStatus.retryable && (
+                <button
+                  type="button"
+                  data-testid="github-retry-btn"
+                  disabled={githubLoading}
+                  onClick={onRetryGitHub}
+                  className={`rounded-sm border px-1.5 py-0.5 font-mono text-[10px] font-medium transition-colors disabled:opacity-60 ${btnIdle}`}
+                >
+                  Retry
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onDismissStatus}
+                aria-label="Dismiss status message"
+                className="shrink-0 rounded-sm px-1 font-mono text-[10px] opacity-80 hover:opacity-100"
+              >
+                x
+              </button>
+            </div>
           </div>
         )}
       </div>

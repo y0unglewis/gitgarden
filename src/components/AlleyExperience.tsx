@@ -57,6 +57,7 @@ export function AlleyExperience() {
   const requestSeqRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const inFlightUserRef = useRef<string | null>(null);
+  const lastSubmittedUserRef = useRef<string | null>(null);
   const liveActivityRef = useRef<ActivityProfile | null>(null);
   const shareTimerRef = useRef<number | null>(null);
 
@@ -130,13 +131,15 @@ export function AlleyExperience() {
       const { pushHistory = true, isRefresh = false, allowDuplicate = false } = options;
       const check = validateGitHubUsername(rawUsername);
       if (!check.valid) {
-        setGithubStatus({ kind: "error", message: check.reason });
+        setGithubStatus({ kind: "error", message: check.reason, retryable: false });
         return;
       }
 
       if (!allowDuplicate && inFlightUserRef.current === check.normalized) {
         return;
       }
+
+      lastSubmittedUserRef.current = check.trimmed;
 
       abortRef.current?.abort();
       const controller = new AbortController();
@@ -170,6 +173,7 @@ export function AlleyExperience() {
             setGithubStatus({
               kind: "error",
               message: "Received an unexpected response from the GitHub API service.",
+              retryable: true,
             });
           }
           return;
@@ -182,6 +186,7 @@ export function AlleyExperience() {
           setGithubStatus({
             kind: "error",
             message: "Received malformed contribution data. Please try again.",
+            retryable: true,
           });
           return;
         }
@@ -218,7 +223,11 @@ export function AlleyExperience() {
             message: `${parsed.data.error} Showing last loaded data.`,
           });
         } else {
-          setGithubStatus({ kind: "error", message: parsed.data.error });
+          setGithubStatus({
+            kind: "error",
+            message: parsed.data.error,
+            retryable: parsed.data.status !== "invalid_username",
+          });
         }
       } catch (err) {
         if (reqId !== requestSeqRef.current) return;
@@ -235,6 +244,7 @@ export function AlleyExperience() {
           setGithubStatus({
             kind: "error",
             message: "Network error while contacting GitHem API. Please try again.",
+            retryable: true,
           });
         }
       } finally {
@@ -355,7 +365,7 @@ export function AlleyExperience() {
         setUsernameInput(preview.githubUser);
         void loadGitHubUser(preview.githubUser, { pushHistory: false });
       } else if (preview.invalidGithubUser) {
-        setGithubStatus({ kind: "error", message: preview.invalidGithubUser });
+        setGithubStatus({ kind: "error", message: preview.invalidGithubUser, retryable: false });
       }
     } catch {
       setTimeState(getLocalTimeSnapshot(new Date(), null));
@@ -773,6 +783,12 @@ export function AlleyExperience() {
             onReturnToDemo={() => handleReturnToDemo(true)}
             onShareLink={() => {
               void handleShareLink();
+            }}
+            onRetryGitHub={() => {
+              const target = lastSubmittedUserRef.current;
+              if (target) {
+                void loadGitHubUser(target, { pushHistory: false, allowDuplicate: true });
+              }
             }}
             onDismissStatus={() => {
               setGithubStatus(null);

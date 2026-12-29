@@ -1040,6 +1040,40 @@ def make_road_tile() -> Image.Image:
     return im
 
 
+def save_lossless_indexed_png(rgba_img: Image.Image, out_path: Path) -> None:
+    """Encodes bit-exact 8-bit indexed palette PNG (index 0 transparent) when <= 254 opaque colors.
+    Falls back to RGBA PNG if palette exceeds 254 unique colors, and verifies 100% pixel parity."""
+    rgba = rgba_img.convert("RGBA")
+    colors = rgba.getcolors(maxcolors=512)
+    if colors and len([c for c in colors if c[1][3] > 0]) <= 254:
+        opaque_colors = [c[1] for c in colors if c[1][3] > 0]
+        pal = [0, 0, 0]  # Index 0 reserved for transparent
+        cmap: Dict[Tuple[int, int, int, int], int] = {}
+        for idx, col in enumerate(opaque_colors, start=1):
+            pal.extend((col[0], col[1], col[2]))
+            cmap[col] = idx
+        pal.extend([0] * (768 - len(pal)))
+
+        pal_img = Image.new("P", rgba.size, 0)
+        pal_img.putpalette(pal)
+        src_data = rgba.get_flattened_data() if hasattr(rgba, "get_flattened_data") else rgba.getdata()
+        pal_img.putdata([0 if px[3] == 0 else cmap[px] for px in src_data])
+        pal_img.save(out_path, format="PNG", optimize=True, compress_level=9, transparency=0)
+
+        # Bit-exact parity check against source RGBA
+        verify = Image.open(out_path).convert("RGBA")
+        v_data = verify.get_flattened_data() if hasattr(verify, "get_flattened_data") else verify.getdata()
+        s_data = rgba.get_flattened_data() if hasattr(rgba, "get_flattened_data") else rgba.getdata()
+        for a, b in zip(s_data, v_data):
+            if (a[3] == 0 and b[3] == 0):
+                continue
+            if a != b:
+                raise ValueError(f"Lossless indexed PNG parity check failed for {out_path.name}: {a} != {b}")
+        return
+
+    rgba.save(out_path, format="PNG", optimize=True)
+
+
 def pack_row(
     sprites: List[Tuple[str, List[Image.Image], int, int, Optional[int], Optional[Dict]]],
     sheet_id: str,
@@ -1096,7 +1130,7 @@ def pack_row(
 
     quantized = quantize_sheet(sheet, max_colors=max_colors)
     out_path = OUT_DIR / file_name
-    quantized.save(out_path, format="PNG", optimize=True)
+    save_lossless_indexed_png(quantized, out_path)
     size_bytes = out_path.stat().st_size
 
     return quantized, {

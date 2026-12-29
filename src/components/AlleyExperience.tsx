@@ -38,6 +38,7 @@ export function AlleyExperience() {
   );
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [fullscreenNotice, setFullscreenNotice] = useState<string | null>(null);
+  const [freezeClock, setFreezeClock] = useState(false);
 
   const [viewport, setViewport] = useState({ width: 1366, height: 768 });
   const hasInitializedCamera = useRef(false);
@@ -45,9 +46,22 @@ export function AlleyExperience() {
     createDefaultCamera(1366, 768, SCENE_WIDTH, SCENE_HEIGHT),
   );
 
-  // Hydrate persisted user preferences safely after mount
+  // Hydrate persisted user preferences & optional preview query params safely after mount
   useEffect(() => {
     try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("freezeClock") === "1") {
+        setFreezeClock(true);
+      }
+      const qpFixture = params.get("fixture") as DemoFixtureId | null;
+      if (qpFixture && qpFixture in DEMO_FIXTURE_MAP) {
+        setFixtureId(qpFixture);
+      }
+      const qpLighting = params.get("lighting");
+      if (qpLighting === "day" || qpLighting === "night") {
+        setLightingMode(qpLighting);
+      }
+
       const storedCredit = window.localStorage.getItem(SITE_CONFIG.storageKeys.showCreatorCredit);
       if (storedCredit === "false") setShowCreatorCredit(false);
       else if (storedCredit === "true") setShowCreatorCredit(true);
@@ -60,6 +74,35 @@ export function AlleyExperience() {
       // Ignore storage errors in restricted browsing contexts
     }
   }, []);
+
+  // Expose lightweight camera inspection hook for deterministic visual regression checks
+  useEffect(() => {
+    const win = window as unknown as {
+      __GITHEM_DEBUG__?: {
+        setCamera: (centerX: number, centerY: number, zoom: number) => void;
+        setFreezeClock: (frozen: boolean) => void;
+        getCamera: () => CameraState;
+      };
+    };
+    win.__GITHEM_DEBUG__ = {
+      setCamera: (centerX, centerY, zoom) => {
+        setCamera(
+          clampCamera(
+            { centerX, centerY, zoom, isFitMode: false },
+            viewport.width,
+            viewport.height,
+            SCENE_WIDTH,
+            SCENE_HEIGHT,
+          ),
+        );
+      },
+      setFreezeClock: (frozen) => setFreezeClock(frozen),
+      getCamera: () => camera,
+    };
+    return () => {
+      delete win.__GITHEM_DEBUG__;
+    };
+  }, [camera, viewport]);
 
   const handleToggleCreatorCredit = useCallback((next: boolean) => {
     setShowCreatorCredit(next);
@@ -104,6 +147,22 @@ export function AlleyExperience() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // Always allow Escape to close dialogs / Focus Mode even when an input or textarea has focus
+      if (e.key === "Escape") {
+        if (noticeboardOpen) {
+          e.preventDefault();
+          setNoticeboardOpen(false);
+          if (document.activeElement instanceof HTMLElement) {
+            document.activeElement.blur();
+          }
+        } else if (focusMode) {
+          setFocusMode(false);
+        } else if (infoOpen) {
+          setInfoOpen(false);
+        }
+        return;
+      }
+
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement
@@ -112,14 +171,6 @@ export function AlleyExperience() {
       }
       if (e.key === "f" || e.key === "F") {
         setFocusMode((prev) => !prev);
-      } else if (e.key === "Escape") {
-        if (noticeboardOpen) {
-          setNoticeboardOpen(false);
-        } else if (focusMode) {
-          setFocusMode(false);
-        } else if (infoOpen) {
-          setInfoOpen(false);
-        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -200,6 +251,7 @@ export function AlleyExperience() {
         camera={camera}
         viewportW={viewport.width}
         viewportH={viewport.height}
+        freezeClock={freezeClock}
         onViewportResize={handleViewportResize}
         onCameraChange={setCamera}
         onSelectInteractiveSpot={handleSelectInteractiveSpot}

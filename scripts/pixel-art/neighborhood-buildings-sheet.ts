@@ -162,11 +162,71 @@ function drawSignBoard(
 
 /**
  * Draws the detailed Residence No. 17 upstairs study room interior (54 x 42).
- * Contains: computer with recognizable code editor, keyboard, tablet, headphones,
- * coffee cup, desk lamp, Japanese study books shelf, indoor plant, backpack, and
- * gold-framed portrait placeholder (blonde hair, black attire, warm backdrop).
+ * Contains: computer with recognizable code editor & subtle monitor glow,
+ * mechanical keyboard, notebook & stationery, iced coffee glass, headphones,
+ * desk lamp, programming & Japanese-language textbooks shelf, wall calendar,
+ * indoor plant, backpack, and an original pixel-art portrait inspired by the
+ * supplied Rosé reference photo (dark mahogany wood backdrop, wavy center-parted
+ * platinum-blonde hair flowing left, black strapless dress, butter-yellow
+ * handbag with gold chain on right).
  * NO seal plush toy and NO explicit resident name label.
  */
+function drawRosePortrait(buf: PixelBuffer, px: number, py: number, lit: boolean): void {
+  // 14 x 17 warm gold-framed original pixel-art portrait (inner 12 x 15)
+  buf.rect(px, py, 14, 17, PAL.goldShade);
+  buf.outlineRect(px, py, 14, 17, lit ? PAL.goldText : "#a8833e");
+
+  // Dark mahogany wood-paneled backdrop with subtle vertical wood grain
+  const ix = px + 1;
+  const iy = py + 1;
+  buf.rect(ix, iy, 12, 15, PAL.roseBgBase);
+  for (let gx = 0; gx < 12; gx += 3) {
+    buf.rect(ix + gx, iy, 1, 15, PAL.roseBgDark);
+  }
+  buf.rect(ix + 1, iy, 2, 15, PAL.roseBgHi);
+  buf.rect(ix + 7, iy + 2, 1, 11, PAL.roseBgHi);
+
+  // Crown & center-parted platinum-blonde hair flowing wavy down viewer's left
+  buf.rect(ix + 3, iy + 1, 5, 1, PAL.roseHairHi);
+  buf.rect(ix + 2, iy + 2, 7, 2, PAL.roseHairHi);
+  buf.set(ix + 5, iy + 1, PAL.roseHairMid); // center part hint
+  buf.rect(ix + 2, iy + 4, 2, 3, PAL.roseHairBase);
+  buf.rect(ix + 1, iy + 6, 3, 3, PAL.roseHairHi); // wavy cascade on viewer's left
+  buf.rect(ix + 1, iy + 9, 2, 3, PAL.roseHairBase);
+  buf.set(ix + 0, iy + 10, PAL.roseHairHi);
+  buf.set(ix + 1, iy + 11, PAL.roseHairMid);
+  // Subtle blonde lock behind viewer's right cheek
+  buf.rect(ix + 7, iy + 4, 2, 3, PAL.roseHairShade);
+
+  // Fair warm face glancing slightly left, delicate dark eyes, subtle rosy lip
+  buf.rect(ix + 4, iy + 3, 3, 4, PAL.roseSkinHi);
+  buf.rect(ix + 4, iy + 6, 3, 1, PAL.roseSkinBase);
+  buf.set(ix + 4, iy + 4, PAL.outWarm); // left eye
+  buf.set(ix + 6, iy + 4, PAL.outWarm); // right eye
+  buf.set(ix + 5, iy + 6, PAL.roseLip);  // soft rosy lips
+
+  // Neck & bare shoulders/collarbone
+  buf.rect(ix + 4, iy + 7, 3, 1, PAL.roseSkinBase);
+  buf.rect(ix + 3, iy + 8, 5, 2, PAL.roseSkinHi);
+  buf.set(ix + 3, iy + 9, PAL.roseSkinShade);
+  buf.rect(ix + 8, iy + 8, 1, 2, PAL.roseSkinBase);
+
+  // Strapless black velvet dress
+  buf.rect(ix + 3, iy + 10, 5, 5, PAL.roseDressBase);
+  buf.rect(ix + 3, iy + 10, 5, 1, PAL.roseDressHi); // satin neckline rim
+  buf.rect(ix + 4, iy + 11, 2, 2, PAL.roseDressHi);
+
+  // Soft butter-yellow handbag with gold chain on viewer's right
+  buf.rect(ix + 8, iy + 9, 1, 2, PAL.roseGold); // gold chain strap
+  buf.rect(ix + 8, iy + 11, 3, 3, PAL.roseBagHi);
+  buf.rect(ix + 8, iy + 13, 3, 1, PAL.roseBagShade);
+  buf.set(ix + 9, iy + 10, PAL.roseGold);
+
+  // Raised right hand & forearm silhouette on viewer's right
+  buf.rect(ix + 10, iy + 6, 2, 1, PAL.roseSkinHi);
+  buf.rect(ix + 11, iy + 7, 1, 3, PAL.roseSkinBase);
+}
+
 function drawResidence17Room(buf: PixelBuffer, ox: number, oy: number, lit: boolean): void {
   const wallBg = lit ? PAL.roomLitWall : PAL.roomDarkWall;
   const backShadow = lit ? "#574637" : PAL.roomDarkBg;
@@ -176,12 +236,24 @@ function drawResidence17Room(buf: PixelBuffer, ox: number, oy: number, lit: bool
   buf.rect(ox + 2, oy + 2, 50, 29, wallBg);
   buf.rect(ox, oy + 31, 54, 11, floorBg);
 
-  // Subtle warm radial glow behind desk lamp when lit (clamped cleanly inside 54x42 interior!)
+  // Subtle cool monitor glow halo around the screen (present in both states!)
+  for (let gy = 11; gy < 29; gy++) {
+    for (let gx = 9; gx < 35; gx++) {
+      const dx = (gx - 22) / 13;
+      const dy = (gy - 20) / 9;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < 0.85) {
+        buf.blend(ox + gx, oy + gy, withAlpha("#7ad7f0", lit ? 0.14 : 0.18));
+      }
+    }
+  }
+
+  // Warm radial glow behind articulated desk lamp when lit
   if (lit) {
     for (let gy = 2; gy < 31; gy++) {
       for (let gx = 16; gx < 52; gx++) {
-        const dx = (gx - 40) / 16;
-        const dy = (gy - 19) / 11;
+        const dx = (gx - 42) / 15;
+        const dy = (gy - 18) / 11;
         const d2 = dx * dx + dy * dy;
         if (d2 < 0.45) buf.blend(ox + gx, oy + gy, withAlpha("#ffe9a8", 0.28));
         else if (d2 < 1.0) buf.blend(ox + gx, oy + gy, withAlpha("#ffcf70", 0.16));
@@ -189,69 +261,84 @@ function drawResidence17Room(buf: PixelBuffer, ox: number, oy: number, lit: bool
     }
   }
 
-  // Hanging Japanese-language study books shelf on upper left wall
-  buf.rect(ox + 4, oy + 12, 20, 2, PAL.woodDark);
-  buf.rect(ox + 4, oy + 12, 20, 1, PAL.woodHi);
-  const bookCols = [PAL.signRedBase, PAL.creamBase, PAL.stoolBlueBase, PAL.ochreBase, PAL.shutterBase, PAL.creamHi];
-  for (let i = 0; i < 6; i++) {
+  // Hanging shelf on upper left: programming books & Japanese-language textbooks
+  buf.rect(ox + 3, oy + 12, 21, 2, PAL.woodDark);
+  buf.rect(ox + 3, oy + 12, 21, 1, PAL.woodHi);
+  const bookCols = [
+    PAL.stoolBlueBase, // programming ref
+    PAL.codeCyan,      // CS textbook
+    PAL.signRedBase,   // Japanese textbook (Minna-like vibe)
+    PAL.creamHi,       // Kanji workbook
+    PAL.ochreBase,     // Japanese novel
+    PAL.shutterBase,   // Algorithms
+  ];
+  for (let i = 0; i < bookCols.length; i++) {
     const bh = 6 + (i % 3);
-    buf.rect(ox + 5 + i * 3, oy + 12 - bh, 2, bh, bookCols[i]!);
+    const bx = ox + 4 + i * 3;
+    buf.rect(bx, oy + 12 - bh, 2, bh, bookCols[i]!);
+    buf.set(bx, oy + 13 - bh, PAL.paperWarm); // tiny spine label/kanji mark
   }
 
-  // Gold-framed portrait placeholder (12x14) — blonde hair, black attire, warm backdrop
-  const px = ox + 30, py = oy + 5;
-  buf.rect(px, py, 12, 14, PAL.goldShade);
-  buf.rect(px + 1, py + 1, 10, 12, lit ? "#d9a982" : PAL.portraitWarmBg);
-  // Subtle hair silhouette (blonde hair flowing past shoulders)
-  buf.rect(px + 3, py + 2, 6, 3, lit ? PAL.portraitHairHi : PAL.portraitHair);
-  buf.rect(px + 2, py + 4, 2, 6, PAL.portraitHair);
-  buf.rect(px + 8, py + 4, 2, 6, PAL.portraitHairShade);
-  // Face
-  buf.rect(px + 4, py + 4, 4, 4, PAL.skinHi);
-  buf.set(px + 5, py + 6, PAL.outWarm);
-  buf.set(px + 7, py + 6, PAL.outWarm);
-  // Black clothing shoulders
-  buf.rect(px + 3, py + 9, 6, 4, PAL.portraitAttire);
-  buf.rect(px + 4, py + 8, 4, 1, PAL.portraitAttire);
-  // Frame inner rim
-  buf.outlineRect(px, py, 12, 14, PAL.goldText);
+  // Mini wall calendar next to the shelf (5x6)
+  buf.rect(ox + 26, oy + 5, 5, 6, PAL.creamHi);
+  buf.rect(ox + 26, oy + 5, 5, 2, PAL.signRedBase);
+  buf.set(ox + 27, oy + 8, PAL.concShade);
+  buf.set(ox + 29, oy + 8, PAL.concShade);
+  buf.set(ox + 27, oy + 9, PAL.concShade);
+  buf.set(ox + 29, oy + 9, PAL.signRedHi);
+
+  // Original pixel-art Rosé portrait in warm gold frame (14x17 at ox+35, oy+3)
+  drawRosePortrait(buf, ox + 35, oy + 3, lit);
 
   // Study desk across lower half
-  buf.rect(ox + 8, oy + 26, 42, 4, PAL.woodBase);
-  buf.rect(ox + 8, oy + 26, 42, 1, PAL.woodHi);
-  buf.rect(ox + 10, oy + 30, 3, 12, PAL.woodDark);
+  buf.rect(ox + 7, oy + 26, 43, 4, PAL.woodBase);
+  buf.rect(ox + 7, oy + 26, 43, 1, PAL.woodHi);
+  buf.rect(ox + 9, oy + 30, 3, 12, PAL.woodDark);
   buf.rect(ox + 45, oy + 30, 3, 12, PAL.woodDark);
 
   // Computer monitor with recognizable mini code editor!
-  const mx = ox + 15, my = oy + 15;
+  const mx = ox + 13, my = oy + 15;
   buf.rect(mx, my, 18, 11, PAL.outCool);
   buf.rect(mx + 1, my + 1, 16, 9, PAL.codeBg);
   // Left file-tree sidebar
   buf.rect(mx + 1, my + 1, 3, 9, "#222938");
   // Crisp colored syntax lines
-  buf.rect(mx + 5, my + 2, 6, 1, lit ? PAL.codeCyan : "#4f8394");
-  buf.rect(mx + 6, my + 4, 8, 1, lit ? PAL.codeMint : "#538063");
-  buf.rect(mx + 6, my + 6, 5, 1, lit ? PAL.codeGold : "#8f7948");
-  buf.rect(mx + 5, my + 8, 9, 1, lit ? PAL.codeRose : "#8a5665");
+  buf.rect(mx + 5, my + 2, 6, 1, lit ? PAL.codeCyan : "#66b2c7");
+  buf.rect(mx + 6, my + 4, 8, 1, lit ? PAL.codeMint : "#66a87d");
+  buf.rect(mx + 6, my + 6, 5, 1, lit ? PAL.codeGold : "#b59a5d");
+  buf.rect(mx + 5, my + 8, 9, 1, lit ? PAL.codeRose : "#b06e80");
   // Monitor stand
   buf.rect(mx + 7, my + 11, 4, 1, PAL.steelMid);
 
-  // Mechanical keyboard, tablet, headphones, coffee cup on desk
-  buf.rect(ox + 17, oy + 27, 10, 2, PAL.steelBase); // keyboard
-  buf.rect(ox + 9, oy + 27, 6, 2, PAL.codeCyan); // tablet
-  buf.rect(ox + 29, oy + 24, 3, 3, PAL.creamHi); // coffee cup
-  buf.set(ox + 32, oy + 25, PAL.creamShade);
-  // Headphones resting next to monitor
-  buf.rect(ox + 35, oy + 22, 4, 1, PAL.outCool);
-  buf.rect(ox + 34, oy + 23, 2, 3, PAL.signRedBase);
-  buf.rect(ox + 38, oy + 23, 2, 3, PAL.signRedBase);
+  // Open notebook & pen stationery on left of desk
+  buf.rect(ox + 8, oy + 26, 6, 3, PAL.paperWarm);
+  buf.set(ox + 10, oy + 27, PAL.concShade);
+  buf.set(ox + 12, oy + 27, PAL.concShade);
+  buf.set(ox + 13, oy + 25, PAL.signRedHi); // pen tip
 
-  // Warm articulated desk lamp on right
+  // Mechanical keyboard with crisp alternating keycap pixels
+  buf.rect(ox + 16, oy + 27, 11, 2, PAL.steelShade);
+  for (let kx = 17; kx <= 25; kx += 2) {
+    buf.set(ox + kx, oy + 27, PAL.creamHi);
+  }
+
+  // Iced coffee glass on desk (layered coffee, condensed milk, ice highlight, straw)
+  buf.rect(ox + 29, oy + 23, 3, 4, PAL.coffeeMid);
+  buf.rect(ox + 29, oy + 26, 3, 1, PAL.milkCream);
+  buf.set(ox + 29, oy + 23, PAL.iceHi);
+  buf.set(ox + 31, oy + 22, PAL.stoolRedHi); // straw
+
+  // Headphones resting right of monitor
+  buf.rect(ox + 34, oy + 22, 4, 1, PAL.outCool);
+  buf.rect(ox + 33, oy + 23, 2, 3, PAL.signRedBase);
+  buf.rect(ox + 37, oy + 23, 2, 3, PAL.signRedBase);
+
+  // Warm articulated desk lamp on right (clear of portrait!)
   buf.rect(ox + 44, oy + 23, 4, 3, PAL.steelShade);
-  buf.line(ox + 46, oy + 23, ox + 42, oy + 17, PAL.steelHi);
-  buf.rect(ox + 39, oy + 15, 6, 3, lit ? PAL.deskLampGlow : PAL.zincMid);
+  buf.line(ox + 46, oy + 23, ox + 43, oy + 19, PAL.steelHi);
+  buf.rect(ox + 40, oy + 19, 5, 2, lit ? PAL.deskLampGlow : PAL.zincMid);
   if (lit) {
-    buf.rect(ox + 40, oy + 18, 4, 2, PAL.warmCore);
+    buf.rect(ox + 41, oy + 21, 3, 2, PAL.warmCore);
   }
 
   // Backpack leaning beside left desk leg
@@ -326,12 +413,21 @@ export function buildNeighborhoodBuildingsSheet(): PixelBuffer {
     buf.rect(ox + 56, oy + 107, 5, 1, PAL.cedarDark);
     buf.rect(ox + 56, oy + 118, 5, 1, PAL.cedarDark);
 
-    // Small outdoor secondhand book crate at bottom left
+    // Small outdoor secondhand book crate (Japanese novels & manga!) + small potted plant
     buf.rect(ox + 10, oy + 158, 36, 16, PAL.woodBase);
     buf.outlineRect(ox + 10, oy + 158, 36, 16, PAL.cedarDark);
-    for (let bx = ox + 13; bx < ox + 42; bx += 5) {
-      buf.rect(bx, oy + 152, 4, 6, bx % 2 === 0 ? PAL.paperWarm : PAL.norenBase);
+    const mangaCols = [PAL.paperWarm, PAL.norenBase, PAL.signRedHi, PAL.ochreHi, PAL.shutterHi, PAL.bougHi, PAL.creamHi];
+    for (let i = 0; i < 7; i++) {
+      const bx = ox + 12 + i * 5;
+      const bh = 6 + (i % 2);
+      buf.rect(bx, oy + 158 - bh, 4, bh, mangaCols[i]!);
+      buf.set(bx + 1, oy + 159 - bh, PAL.outWarm); // tiny spine stripe
     }
+    // Small potted plant right of doorway
+    buf.rect(ox + 106, oy + 166, 8, 8, PAL.brickBase);
+    buf.rect(ox + 105, oy + 165, 10, 2, PAL.brickHi);
+    buf.ellipse(ox + 110, oy + 161, 5, 4, PAL.leafBase);
+    buf.ellipse(ox + 108, oy + 159, 3, 2, PAL.leafHi);
     buf.rect(ox, oy + h - 4, w, 4, PAL.concShade);
   }
 
@@ -598,7 +694,7 @@ export function buildNeighborhoodBuildingsSheet(): PixelBuffer {
       buf.ellipse(tx - 3, ty - 4, 5, 3, PAL.leafHi);
     }
 
-    // Main Campus Entrance Arch / Lintel (`CỔNG TRƯỜNG HCMUTE`)
+    // Main Campus Entrance Arch / Lintel (clean architectural crest — NO duplicate HCMUTE text!)
     const gx = ox + 72, gy = oy + 148, gw = 92;
     // Left & right monumental white gate pillars
     buf.rect(gx, gy + 14, 14, 66, PAL.uteWhiteBase);
@@ -607,28 +703,56 @@ export function buildNeighborhoodBuildingsSheet(): PixelBuffer {
     buf.rect(gx + gw - 14, gy + 14, 14, 66, PAL.uteWhiteBase);
     buf.rect(gx + gw - 14, gy + 14, 4, 66, PAL.uteWhiteHi);
     buf.rect(gx + gw - 2, gy + 14, 2, 66, PAL.uteWhiteShade);
-    // Overhead navy & white arch beam
+    // Overhead navy & white architectural arch beam with institutional geometric crest
     buf.rect(gx - 6, gy, gw + 12, 16, PAL.uteNavy);
     buf.rect(gx - 6, gy, gw + 12, 3, PAL.uteWhiteHi);
     buf.outlineRect(gx - 6, gy, gw + 12, 16, PAL.uteWhiteBase);
-    const gateTxt = "HCMUTE";
-    const gtw = buf.measurePixelText(gateTxt, 2);
-    buf.drawPixelText(gateTxt, gx + Math.floor((gw - gtw) / 2), gy + 6, PAL.uteWhiteHi, "#0d2242", 2);
+    buf.rect(gx + 4, gy + 7, 32, 2, PAL.uteGlassBright);
+    buf.rect(gx + gw - 36, gy + 7, 32, 2, PAL.uteGlassBright);
+    // Central university shield crest emblem (original stylized gear/book motif)
+    const cx = gx + Math.floor(gw / 2);
+    buf.ellipse(cx, gy + 8, 6, 5, PAL.uteWhiteHi);
+    buf.ellipse(cx, gy + 8, 4, 3, PAL.uteGlassBase);
+    buf.rect(cx - 2, gy + 7, 4, 2, PAL.uteFlagGold);
 
-    // Wide open stone student entrance pathway
+    // Wide open receding student entrance pathway with depth & inner courtyard trees
     buf.rect(gx + 14, gy + 16, gw - 28, 64, PAL.concBase);
-    buf.rect(gx + 14, gy + 16, gw - 28, 12, "#2f4a52"); // receding shady inner plaza
-    for (let py = gy + 28; py < gy + 80; py += 8) {
-      buf.rect(gx + 16, py, gw - 32, 1, PAL.concShade);
+    // Deep shaded inner gate ceiling & side depth walls
+    buf.rect(gx + 14, gy + 16, gw - 28, 18, "#334d59");
+    buf.rect(gx + 14, gy + 16, 6, 64, "#6f7f8c");
+    buf.rect(gx + gw - 20, gy + 16, 6, 64, "#5d6c78");
+    // Distant sunny quad & small inner courtyard trees peeking through gate
+    buf.rect(gx + 22, gy + 24, gw - 44, 14, "#7fb0a8");
+    buf.ellipse(gx + 34, gy + 24, 9, 6, PAL.leafDark);
+    buf.ellipse(gx + 34, gy + 22, 6, 4, PAL.leafBase);
+    buf.ellipse(gx + 58, gy + 24, 8, 6, PAL.leafDark);
+    buf.ellipse(gx + 58, gy + 22, 5, 4, PAL.leafHi);
+    // Perspective paving lines receding toward inner courtyard
+    for (let py = gy + 38; py < gy + 80; py += 7) {
+      buf.rect(gx + 20, py, gw - 40, 1, PAL.concShade);
     }
+    buf.line(gx + 32, gy + 38, gx + 20, gy + 80, PAL.concShade);
+    buf.line(gx + 60, gy + 38, gx + 72, gy + 80, PAL.concShade);
+    // Subtle yellow-painted walkway guide stripes near curb
+    buf.rect(gx + 28, gy + 73, 36, 2, PAL.uteWhiteBase);
+    // Open sliding metal gate wings tucked neatly behind pillars
+    buf.rect(gx + 14, gy + 34, 6, 44, PAL.uteNavy);
+    buf.rect(gx + gw - 20, gy + 34, 6, 44, PAL.uteNavy);
 
-    // Security booth on left side of gate entrance
+    // Security booth on left side of gate entrance with raised red/white barrier arm
     const sbx = ox + 42, sby = oy + 186;
     buf.rect(sbx, sby, 24, 34, PAL.uteWhiteBase);
     buf.outlineRect(sbx, sby, 24, 34, PAL.uteWhiteShade);
     buf.rect(sbx - 2, sby - 2, 28, 4, PAL.uteNavy);
     buf.rect(sbx + 3, sby + 6, 18, 12, PAL.uteGlassBright);
     buf.outlineRect(sbx + 3, sby + 6, 18, 12, PAL.uteNavy);
+    buf.rect(sbx + 7, sby + 10, 6, 5, PAL.uteNavyHi); // tiny guard silhouette shoulder
+    buf.rect(sbx + 8, sby + 8, 4, 2, PAL.skinBase);   // head hint
+    // Small striped barrier post right beside booth
+    buf.rect(sbx + 25, sby + 18, 3, 16, PAL.steelBase);
+    buf.line(sbx + 26, sby + 19, sbx + 36, sby + 4, PAL.signRedHi);
+    buf.set(sbx + 29, sby + 14, PAL.uteWhiteHi);
+    buf.set(sbx + 33, sby + 8, PAL.uteWhiteHi);
 
     // Clean curb base
     buf.rect(ox, oy + h - 4, w, 4, PAL.concShade);

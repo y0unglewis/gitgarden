@@ -2,7 +2,7 @@ import { PixelBuffer, withAlpha } from "./canvas-buffer";
 import { PAL } from "./palette";
 
 /**
- * Phase 1.2 Personal Landmarks & Cultural Props Sheet (320 x 192).
+ * Phase 1.2 / 1.3 Personal Landmarks & Cultural Props Sheet (320 x 224).
  * - komorebi_tree (46x68) & komorebi_dapple (76x28)
  * - Cute white seal café mascot: seal_cafe_sign (24x28) & seal_cafe_emblem (18x16)
  * - Interactive neighborhood noticeboard: noticeboard_hem (28x30)
@@ -11,27 +11,36 @@ import { PAL } from "./palette";
  *   balcony_laundry (46x16, 2f), wall_clock (10x10), student_backpack (12x14),
  *   cafe_menu_board (18x22)
  * - HCMUTE-inspired university students: char_student_a & char_student_b (18x32, 2f)
+ * - Phase 1.3 micro-details: komorebi_bench, wind_chime (2f), ceiling_fan (2f),
+ *   hcmute_noticeboard, recycling_bin, motorbike_helmet, newspaper_stack,
+ *   delivery_box, utility_meter, tea_glass, iced_coffee_seal
  */
 
 function drawSealMascot(buf: PixelBuffer, cx: number, cy: number): void {
-  // Original chubby white seal mascot sitting beside Vietnamese iced milk coffee
-  buf.ellipse(cx - 2, cy + 2, 5, 4, PAL.sealBase);
-  buf.ellipse(cx - 3, cy + 1, 4, 3, PAL.sealHi);
-  // Flipper
-  buf.rect(cx - 7, cy + 3, 3, 2, PAL.sealShade);
+  // Original cute plump white seal mascot sitting beside Vietnamese iced milk coffee
+  buf.ellipse(cx - 2, cy + 2, 5, 4, PAL.sealShade);
+  buf.ellipse(cx - 2, cy + 1, 5, 4, PAL.sealBase);
+  buf.ellipse(cx - 3, cy + 0, 4, 3, PAL.sealHi);
+  // Tail/flippers
+  buf.rect(cx - 7, cy + 3, 2, 2, PAL.sealShade);
+  buf.rect(cx - 6, cy + 2, 2, 2, PAL.sealBase);
+  buf.set(cx + 1, cy + 3, PAL.sealShade);
   // Round head
-  buf.ellipse(cx - 3, cy - 2, 4, 3, PAL.sealHi);
-  // Cute dark eyes, nose, rosy cheek
-  buf.set(cx - 5, cy - 3, PAL.outWarm);
-  buf.set(cx - 1, cy - 3, PAL.outWarm);
-  buf.set(cx - 3, cy - 2, PAL.outWarm);
-  buf.set(cx - 6, cy - 2, PAL.sealBlush);
-  buf.set(cx, cy - 2, PAL.sealBlush);
-  // Tiny glass of cà phê sữa đá beside seal!
-  buf.rect(cx + 3, cy + 1, 4, 5, PAL.coffeeMid);
+  buf.ellipse(cx - 2, cy - 2, 4, 3, PAL.sealHi);
+  // Cute dark eyes, nose, tiny rosy cheeks & whisker accents
+  buf.set(cx - 4, cy - 3, PAL.outWarm);
+  buf.set(cx + 0, cy - 3, PAL.outWarm);
+  buf.set(cx - 2, cy - 2, PAL.outWarm);
+  buf.set(cx - 5, cy - 2, PAL.sealBlush);
+  buf.set(cx + 1, cy - 2, PAL.sealBlush);
+  buf.set(cx - 5, cy - 1, PAL.sealDeep);
+  // Tiny glass of cà phê sữa đá beside seal with condensation & straw!
+  buf.rect(cx + 3, cy + 0, 4, 6, PAL.coffeeMid);
   buf.rect(cx + 3, cy + 4, 4, 2, PAL.milkCream);
-  buf.rect(cx + 3, cy + 1, 2, 1, PAL.iceHi);
-  buf.set(cx + 5, cy - 1, PAL.stoolRedHi); // straw
+  buf.rect(cx + 3, cy + 0, 2, 1, PAL.iceHi);
+  buf.set(cx + 6, cy + 2, PAL.iceHi); // condensation gleam
+  buf.set(cx + 5, cy - 2, PAL.stoolRedHi); // straw
+  buf.set(cx + 4, cy - 1, PAL.stoolRedBase);
 }
 
 function drawStudent(
@@ -78,7 +87,7 @@ function drawStudent(
 }
 
 export function buildPersonalLandmarksSheet(): PixelBuffer {
-  const buf = new PixelBuffer(320, 192);
+  const buf = new PixelBuffer(320, 224);
 
   // --- 1. komorebi_tree (0, 0, 46, 68) — leafy sidewalk tree beside bookshop ---
   {
@@ -288,6 +297,138 @@ export function buildPersonalLandmarksSheet(): PixelBuffer {
   drawStudent(buf, 18, 88, 1, "a");
   drawStudent(buf, 44, 88, 0, "b");
   drawStudent(buf, 62, 88, 1, "b");
+
+  // --- 15. komorebi_bench (0, 132, 34, 16) — Small wooden exterior reading bench ---
+  {
+    const ox = 0, oy = 132;
+    buf.ellipse(ox + 17, oy + 14, 15, 2, withAlpha(PAL.shadowHex, 0.36), true);
+    buf.rect(ox + 3, oy + 8, 3, 7, PAL.cedarDark);
+    buf.rect(ox + 28, oy + 8, 3, 7, PAL.cedarDark);
+    buf.rect(ox + 1, oy + 5, 32, 4, PAL.cedarBase);
+    buf.rect(ox + 1, oy + 5, 32, 1, PAL.cedarHi);
+    buf.rect(ox + 1, oy + 8, 32, 1, PAL.cedarDark);
+    // Subtle wood plank seams
+    buf.rect(ox + 1, oy + 7, 32, 1, PAL.cedarMid);
+  }
+
+  // --- 16. wind_chime (44, 132, 20, 16) — 2 frames of 10x16 (animated furin) ---
+  for (let frame = 0; frame < 2; frame++) {
+    const ox = 44 + frame * 10, oy = 132;
+    const sway = frame === 1 ? 1 : 0;
+    buf.set(ox + 5, oy + 0, PAL.concDeep);
+    buf.set(ox + 5, oy + 1, PAL.concDeep);
+    // Glass bell
+    buf.ellipse(ox + 5, oy + 4, 3, 3, "#a8e3eb");
+    buf.set(ox + 4, oy + 3, "#e8fcff");
+    buf.rect(ox + 3, oy + 6, 5, 1, "#5e9da6");
+    // Hanging paper strip gently swaying
+    buf.set(ox + 5, oy + 7, PAL.signRedBase);
+    buf.rect(ox + 4 + sway, oy + 8, 3, 6, PAL.signRedHi);
+    buf.rect(ox + 5 + sway, oy + 9, 1, 4, PAL.paperWarm);
+  }
+
+  // --- 17. ceiling_fan (72, 132, 48, 10) — 2 frames of 24x10 ---
+  for (let frame = 0; frame < 2; frame++) {
+    const ox = 72 + frame * 24, oy = 132;
+    buf.rect(ox + 11, oy + 0, 2, 4, PAL.ironDark);
+    buf.rect(ox + 10, oy + 4, 4, 3, PAL.fanBlueDark);
+    if (frame === 0) {
+      buf.rect(ox + 1, oy + 5, 22, 2, PAL.fanBlue);
+      buf.rect(ox + 1, oy + 5, 9, 1, PAL.steelHi);
+      buf.rect(ox + 14, oy + 5, 9, 1, PAL.steelHi);
+    } else {
+      buf.rect(ox + 5, oy + 4, 14, 2, PAL.fanBlue);
+      buf.rect(ox + 7, oy + 6, 10, 1, PAL.fanBlueDark);
+    }
+  }
+
+  // --- 18. hcmute_noticeboard (132, 132, 22, 22) — Campus entrance bulletin board ---
+  {
+    const ox = 132, oy = 132;
+    buf.ellipse(ox + 11, oy + 20, 9, 2, withAlpha(PAL.shadowHex, 0.36), true);
+    buf.rect(ox + 4, oy + 14, 2, 7, PAL.uteNavy);
+    buf.rect(ox + 16, oy + 14, 2, 7, PAL.uteNavy);
+    buf.rect(ox + 2, oy + 1, 18, 14, PAL.uteNavy);
+    buf.outlineRect(ox + 2, oy + 1, 18, 14, PAL.uteWhiteBase);
+    buf.rect(ox + 4, oy + 4, 14, 9, PAL.uteWhiteHi);
+    buf.rect(ox + 5, oy + 5, 5, 5, "#f7e7b5");
+    buf.rect(ox + 11, oy + 5, 6, 4, "#cbe3f2");
+    buf.rect(ox + 5, oy + 11, 11, 1, PAL.concShade);
+  }
+
+  // --- 19. recycling_bin (164, 132, 14, 18) — Small green neighborhood recycling bin ---
+  {
+    const ox = 164, oy = 132;
+    buf.ellipse(ox + 7, oy + 17, 5, 2, withAlpha(PAL.shadowHex, 0.38), true);
+    buf.rect(ox + 2, oy + 5, 10, 12, PAL.recycleGreen);
+    buf.rect(ox + 2, oy + 5, 2, 12, PAL.recycleGreenHi);
+    buf.rect(ox + 10, oy + 5, 2, 12, PAL.leafDark);
+    buf.rect(ox + 1, oy + 3, 12, 3, PAL.recycleGreenHi);
+    buf.rect(ox + 4, oy + 2, 6, 1, PAL.leafDark);
+    buf.rect(ox + 5, oy + 9, 4, 3, PAL.uteWhiteHi); // tiny recycle label mark
+  }
+
+  // --- 20. motorbike_helmet (188, 132, 10, 10) ---
+  {
+    const ox = 188, oy = 132;
+    buf.ellipse(ox + 5, oy + 8, 4, 1, withAlpha(PAL.shadowHex, 0.35), true);
+    buf.ellipse(ox + 5, oy + 5, 4, 3, PAL.helmetRed);
+    buf.rect(ox + 3, oy + 3, 3, 1, "#f2857d");
+    buf.rect(ox + 2, oy + 6, 6, 2, PAL.outCool); // visor
+  }
+
+  // --- 21. newspaper_stack (206, 132, 14, 12) ---
+  {
+    const ox = 206, oy = 132;
+    buf.ellipse(ox + 7, oy + 10, 6, 2, withAlpha(PAL.shadowHex, 0.35), true);
+    buf.rect(ox + 2, oy + 5, 10, 6, PAL.paperWarm);
+    buf.rect(ox + 2, oy + 3, 10, 3, PAL.creamHi);
+    buf.rect(ox + 2, oy + 6, 10, 1, PAL.concShade);
+    buf.rect(ox + 2, oy + 8, 10, 1, PAL.concShade);
+    buf.rect(ox + 6, oy + 3, 1, 8, PAL.woodMid); // twine tie
+  }
+
+  // --- 22. delivery_box (228, 132, 16, 14) ---
+  {
+    const ox = 228, oy = 132;
+    buf.ellipse(ox + 8, oy + 12, 7, 2, withAlpha(PAL.shadowHex, 0.36), true);
+    buf.rect(ox + 2, oy + 4, 12, 9, PAL.cardboardBase);
+    buf.rect(ox + 2, oy + 2, 12, 3, PAL.cardboardHi);
+    buf.rect(ox + 11, oy + 4, 3, 9, PAL.cardboardShade);
+    buf.rect(ox + 7, oy + 2, 2, 6, PAL.paperWarm); // packing tape
+    buf.rect(ox + 3, oy + 8, 4, 2, PAL.creamHi);   // shipping label
+  }
+
+  // --- 23. utility_meter (254, 132, 10, 14) ---
+  {
+    const ox = 254, oy = 132;
+    buf.rect(ox + 1, oy + 1, 8, 12, PAL.concMid);
+    buf.outlineRect(ox + 1, oy + 1, 8, 12, PAL.outCool);
+    buf.rect(ox + 2, oy + 3, 6, 4, "#92b0b8"); // glass dial pane
+    buf.rect(ox + 3, oy + 4, 4, 2, PAL.ironDark);
+    buf.rect(ox + 3, oy + 9, 4, 2, PAL.ironBase);
+  }
+
+  // --- 24. tea_glass (272, 132, 8, 10) — Vietnamese trà đá with condensation ---
+  {
+    const ox = 272, oy = 132;
+    buf.rect(ox + 2, oy + 2, 4, 7, PAL.teaAmber);
+    buf.rect(ox + 2, oy + 1, 4, 2, PAL.iceHi);
+    buf.set(ox + 5, oy + 5, PAL.iceHi); // condensation dot
+    buf.set(ox + 2, oy + 8, PAL.teaShade);
+  }
+
+  // --- 25. iced_coffee_seal (288, 132, 8, 10) — Iced milk coffee with tiny white seal label ---
+  {
+    const ox = 288, oy = 132;
+    buf.rect(ox + 2, oy + 2, 4, 7, PAL.coffeeMid);
+    buf.rect(ox + 2, oy + 7, 4, 2, PAL.milkCream);
+    buf.rect(ox + 2, oy + 4, 4, 2, PAL.sealHi); // tiny white seal label band!
+    buf.set(ox + 3, oy + 4, PAL.outWarm);
+    buf.set(ox + 2, oy + 1, PAL.iceHi);
+    buf.set(ox + 5, oy + 3, PAL.iceHi); // condensation highlight
+    buf.set(ox + 4, oy + 0, PAL.stoolRedHi); // straw
+  }
 
   return buf;
 }

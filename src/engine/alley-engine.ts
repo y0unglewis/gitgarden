@@ -6,13 +6,12 @@ import {
 import type { ActivityProfile, ActivityThresholds } from "@/domain/activity/schema";
 import { sortSceneEntities } from "./depth-sort";
 import {
-  PEDESTRIAN_SLOTS,
   SCENE_CAPS,
   SEATING_CLUSTERS,
-  STANDING_SLOTS,
   VEHICLE_SLOTS,
 } from "./layout";
-import { createRng, hashSeed } from "./prng";
+import { createRng } from "./prng";
+import { deriveSceneSeeds } from "./seed";
 import type {
   AlleySceneModel,
   InteractiveSpot,
@@ -27,6 +26,8 @@ import { buildGroundTilemap, SCENE_HEIGHT, SCENE_WIDTH, TILE_SIZE } from "./tile
 export interface BuildAlleySceneOptions {
   lightingMode?: LightingMode;
   thresholds?: ActivityThresholds;
+  /** Optional explicit YYYY-MM-DD calendar date for deterministic daily variation */
+  calendarDate?: string;
 }
 
 const VEHICLE_POOL: readonly SpriteId[] = [
@@ -39,19 +40,6 @@ const VEHICLE_POOL: readonly SpriteId[] = [
   "bicycle_red",
 ];
 
-const SEATED_POOL: readonly SpriteId[] = [
-  "char_seated_a",
-  "char_seated_b",
-  "char_seated_c",
-];
-
-const PEDESTRIAN_POOL: readonly SpriteId[] = [
-  "char_student_a",
-  "char_student_b",
-  "char_pedestrian_a",
-  "char_pedestrian_b",
-];
-
 /** Center world anchor of Cà Phê Hẻm for camera framing */
 export const CAFE_FOCUS_POINT = { x: 448, y: 340 } as const;
 
@@ -60,11 +48,11 @@ export const NOTICEBOARD_ANCHOR = { x: 342, y: 374 } as const;
 
 function buildOverheadWires(): OverheadWire[] {
   return [
-    // Upper Saigon utility wires draped cleanly between Komorebi eaves and HCMUTE concrete column edge (zero floating ends!)
-    { id: "wire_1", x0: 0, y0: 168, x1: 750, y1: 166, sag: 18, color: "#1d222b", thickness: 1 },
-    { id: "wire_2", x0: 0, y0: 174, x1: 750, y1: 172, sag: 14, color: "#2d3440", thickness: 1 },
-    { id: "wire_3", x0: 118, y0: 184, x1: 750, y1: 180, sag: 12, color: "#262c36", thickness: 1 },
-    { id: "wire_4", x0: 252, y0: 172, x1: 750, y1: 174, sag: 15, color: "#1d222b", thickness: 1 },
+    // Upper Saigon utility wires draped cleanly above Residence No. 17's study window between Komorebi eaves and HCMUTE column edge
+    { id: "wire_1", x0: 0, y0: 152, x1: 750, y1: 150, sag: 9, color: "#1d222b", thickness: 1 },
+    { id: "wire_2", x0: 0, y0: 157, x1: 750, y1: 155, sag: 8, color: "#2d3440", thickness: 1 },
+    { id: "wire_3", x0: 118, y0: 162, x1: 750, y1: 160, sag: 7, color: "#262c36", thickness: 1 },
+    { id: "wire_4", x0: 252, y0: 154, x1: 750, y1: 156, sag: 8, color: "#1d222b", thickness: 1 },
   ];
 }
 
@@ -382,31 +370,17 @@ function buildStaticArchitecture(cafeOpen: boolean, room17Lit: boolean): SceneEn
     layerOrder: 0,
   });
 
-  // Perched birds resting squarely on wire_1 (y0=168, x0=0, x1=750, y1=166, sag=18)
-  entities.push(
-    {
-      id: "fx_wire_bird_1",
-      spriteId: "wire_bird",
-      category: "detail",
-      renderPass: "overhead",
-      x: 190,
-      y: Math.round(168 - 2 * (190 / 750) + Math.sin((190 / 750) * Math.PI) * 18),
-      sortY: 48,
-      layerOrder: 4,
-    },
-    {
-      id: "fx_wire_bird_2",
-      spriteId: "wire_bird",
-      category: "detail",
-      renderPass: "overhead",
-      x: 586,
-      y: Math.round(168 - 2 * (586 / 750) + Math.sin((586 / 750) * Math.PI) * 18),
-      sortY: 48,
-      layerOrder: 4,
-      flipX: true,
-      animOffsetMs: 650,
-    },
-  );
+  // Wall-mounted Vietnamese utility meter beside Residence No. 17
+  entities.push({
+    id: "arch_utility_meter",
+    spriteId: "utility_meter",
+    category: "detail",
+    renderPass: "architecture",
+    x: 256,
+    y: 308,
+    sortY: 16,
+    layerOrder: 2,
+  });
 
   // Saigon concrete utility pole beside Hẻm 18 & HCMUTE entrance
   entities.push({
@@ -424,7 +398,7 @@ function buildStaticArchitecture(cafeOpen: boolean, room17Lit: boolean): SceneEn
 }
 
 function buildPermanentDetails(cafeOpen: boolean): SceneEntity[] {
-  return [
+  const details: SceneEntity[] = [
     // Komorebi sidewalk tree filtering daylight onto bookshop pavement
     {
       id: "detail_komorebi_tree",
@@ -435,6 +409,28 @@ function buildPermanentDetails(cafeOpen: boolean): SceneEntity[] {
       y: 374,
       sortY: 374,
       layerOrder: 0,
+    },
+    // Small wooden exterior reading bench outside Komorebi (木漏れ日)
+    {
+      id: "prop_komorebi_bench",
+      spriteId: "komorebi_bench",
+      category: "prop",
+      renderPass: "ySorted",
+      x: 72,
+      y: 376,
+      sortY: 376,
+      layerOrder: 0,
+    },
+    // Animated furin wind chime hanging under Komorebi eave (visual-only)
+    {
+      id: "detail_wind_chime",
+      spriteId: "wind_chime",
+      category: "detail",
+      renderPass: "overhead",
+      x: 56,
+      y: 266,
+      sortY: 42,
+      layerOrder: 3,
     },
     // Vintage teal Vietnamese public payphone beside Tiệm Tạp Hóa
     {
@@ -491,7 +487,7 @@ function buildPermanentDetails(cafeOpen: boolean): SceneEntity[] {
       sortY: 366,
       layerOrder: 0,
     },
-    // HCMUTE campus flagpole & bicycle parking rack
+    // HCMUTE campus flagpole, entrance noticeboard & bicycle parking rack
     {
       id: "detail_hcmute_flag",
       spriteId: "hcmute_flag",
@@ -501,6 +497,16 @@ function buildPermanentDetails(cafeOpen: boolean): SceneEntity[] {
       y: 356,
       sortY: 356,
       layerOrder: 1,
+    },
+    {
+      id: "detail_hcmute_noticeboard",
+      spriteId: "hcmute_noticeboard",
+      category: "prop",
+      renderPass: "ySorted",
+      x: 886,
+      y: 366,
+      sortY: 366,
+      layerOrder: 0,
     },
     {
       id: "detail_bike_rack",
@@ -532,27 +538,6 @@ function buildPermanentDetails(cafeOpen: boolean): SceneEntity[] {
       y: 364,
       sortY: 364,
       layerOrder: 0,
-    },
-    // Sleeping golden dog (`chó vàng`) near Komorebi & sleeping tabby cat near Hẻm 18
-    {
-      id: "detail_sleeping_dog",
-      spriteId: "sleeping_dog",
-      category: "detail",
-      renderPass: "ySorted",
-      x: 64,
-      y: 382,
-      sortY: 382,
-      layerOrder: 1,
-    },
-    {
-      id: "detail_sleeping_cat",
-      spriteId: "sleeping_cat",
-      category: "detail",
-      renderPass: "ySorted",
-      x: 686,
-      y: 374,
-      sortY: 374,
-      layerOrder: 1,
     },
     // Opposite foreground curb tropical planters
     {
@@ -599,6 +584,89 @@ function buildPermanentDetails(cafeOpen: boolean): SceneEntity[] {
       animOffsetMs: 300,
     },
   ];
+
+  if (cafeOpen) {
+    details.push({
+      id: "detail_ceiling_fan",
+      spriteId: "ceiling_fan",
+      category: "prop",
+      renderPass: "overhead",
+      x: 438,
+      y: 298,
+      sortY: 41,
+      layerOrder: 2,
+    });
+  }
+
+  return details;
+}
+
+/**
+ * Daily-varied environmental micro-props driven solely by `dailyEnvSeed`.
+ * Never moves fixed landmarks; provides visible day-to-day variation even with
+ * identical contribution counts.
+ */
+function buildDailyEnvironmentalProps(envSeed: number): SceneEntity[] {
+  const rng = createRng(envSeed);
+  const recycleSpots = [
+    { x: 656, y: 378 },
+    { x: 242, y: 384 },
+  ] as const;
+  const newsSpots = [
+    { x: 40, y: 368 },
+    { x: 210, y: 368 },
+  ] as const;
+  const boxSpots = [
+    { x: 264, y: 366 },
+    { x: 518, y: 376 },
+  ] as const;
+
+  const recyclePos = rng.pick(recycleSpots);
+  const newsPos = rng.pick(newsSpots);
+  const boxPos = rng.pick(boxSpots);
+
+  return [
+    {
+      id: "daily_recycling_bin",
+      spriteId: "recycling_bin",
+      category: "prop",
+      renderPass: "ySorted",
+      x: recyclePos.x,
+      y: recyclePos.y,
+      sortY: recyclePos.y,
+      layerOrder: 0,
+    },
+    {
+      id: "daily_newspaper_stack",
+      spriteId: "newspaper_stack",
+      category: "detail",
+      renderPass: "ySorted",
+      x: newsPos.x,
+      y: newsPos.y,
+      sortY: newsPos.y,
+      layerOrder: 0,
+    },
+    {
+      id: "daily_delivery_box",
+      spriteId: "delivery_box",
+      category: "detail",
+      renderPass: "ySorted",
+      x: boxPos.x,
+      y: boxPos.y,
+      sortY: boxPos.y,
+      layerOrder: 0,
+    },
+    {
+      id: "daily_motorbike_helmet",
+      spriteId: "motorbike_helmet",
+      category: "detail",
+      renderPass: "ySorted",
+      x: rng.next() > 0.5 ? 608 : 570,
+      y: 368,
+      sortY: 368,
+      layerOrder: 0,
+    },
+  ];
 }
 
 /**
@@ -614,15 +682,16 @@ export function buildAlleyScene(
   const classification = classifyActivity(activity, thresholds);
   const { tier, hasLongStreak } = classification;
 
-  const seedKey = [
-    activity.username,
-    activity.referenceTimestamp,
-    activity.availability,
-    String(activity.recentContributionCount ?? "none"),
-    String(activity.currentStreakDays ?? "none"),
-  ].join("|");
-  const seed = hashSeed(seedKey);
-  const rng = createRng(seed);
+  const calendarDate = options.calendarDate ?? activity.referenceTimestamp.slice(0, 10);
+  const seeds = deriveSceneSeeds({
+    username: activity.username,
+    calendarDate,
+    availability: activity.availability,
+    recentContributionCount: activity.recentContributionCount,
+    currentStreakDays: activity.currentStreakDays,
+  });
+  const seed = seeds.masterSeed;
+  const rng = createRng(seeds.dailyEnvSeed);
 
   const cafeOpen = tier !== "quiet";
   // Residence No. 17 demo lighting rule: warmly lit at night during active demo scenarios
@@ -635,6 +704,7 @@ export function buildAlleyScene(
   const entities: SceneEntity[] = [
     ...buildStaticArchitecture(cafeOpen, room17Lit),
     ...buildPermanentDetails(cafeOpen),
+    ...buildDailyEnvironmentalProps(seeds.dailyEnvSeed),
   ];
 
   let seatedCustomers = 0;
@@ -844,18 +914,6 @@ export function buildAlleyScene(
     } else {
       entities.push(
         {
-          id: "char_owner_main",
-          spriteId: "char_owner",
-          category: "character",
-          renderPass: "ySorted",
-          x: 440,
-          y: 356,
-          sortY: 356,
-          layerOrder: 1,
-          groupId: "cafe_counter_group",
-          animOffsetMs: 120,
-        },
-        {
           id: "fx_coffee_steam",
           spriteId: "coffee_steam",
           category: "fx",
@@ -878,36 +936,8 @@ export function buildAlleyScene(
           layerOrder: 0,
         },
       );
-      vendorCount += 1;
-
-      if (tier === "medium" || tier === "high") {
-        entities.push(
-          {
-            id: "char_banhmi_vendor",
-            spriteId: "char_banhmi_vendor",
-            category: "character",
-            renderPass: "ySorted",
-            x: 296,
-            y: 364,
-            sortY: 364,
-            layerOrder: 1,
-            groupId: "banhmi_group",
-            animOffsetMs: 400,
-          },
-          {
-            id: "char_mechanic",
-            spriteId: "char_mechanic",
-            category: "character",
-            renderPass: "ySorted",
-            x: 586,
-            y: 366,
-            sortY: 366,
-            layerOrder: 1,
-            animOffsetMs: 260,
-          },
-        );
-        vendorCount += 2;
-      }
+      // Storefront workers (barista, bánh mì vendor, mechanic) are rendered by the living simulation engine
+      vendorCount += tier === "medium" || tier === "high" ? 3 : 1;
 
       const targetClusters =
         tier === "low" ? 2 : tier === "medium" ? 3 : SCENE_CAPS.MAX_SEATING_CLUSTERS;
@@ -936,9 +966,13 @@ export function buildAlleyScene(
             : [...SEATING_CLUSTERS];
 
       const selectedClusters = orderedClusters.slice(0, targetClusters);
-      const seatedOrder = rng.shuffle(SEATED_POOL);
+      const tablePropPool: readonly SpriteId[] = [
+        "metal_tray",
+        "iced_coffee_seal",
+        "tea_glass",
+        "newspaper",
+      ];
 
-      let placedSeated = 0;
       for (let ci = 0; ci < selectedClusters.length; ci++) {
         const slot = selectedClusters[ci]!;
         const g = slot.id;
@@ -954,14 +988,13 @@ export function buildAlleyScene(
           groupId: g,
         });
 
-        const tableProp: SpriteId =
-          ci === 0 ? "metal_tray" : ci % 2 === 1 ? "iced_coffee" : "newspaper";
+        const tableProp: SpriteId = tablePropPool[(ci + seeds.dailyEnvSeed) % tablePropPool.length]!;
         entities.push({
           id: `${g}_top_prop`,
           spriteId: tableProp,
           category: "prop",
           renderPass: "ySorted",
-          x: slot.x + (tableProp === "iced_coffee" ? -3 : 0),
+          x: slot.x + (tableProp === "iced_coffee_seal" || tableProp === "tea_glass" ? -3 : 0),
           y: slot.y - 7,
           sortY: slot.y,
           layerOrder: 0,
@@ -969,23 +1002,8 @@ export function buildAlleyScene(
           groupId: g,
         });
 
-        if (placedSeated < targetSeated) {
-          entities.push({
-            id: `${g}_cust_l`,
-            spriteId: seatedOrder[placedSeated % seatedOrder.length]!,
-            category: "character",
-            renderPass: "ySorted",
-            x: slot.x - 16,
-            y: slot.y + 3,
-            sortY: slot.y + 3,
-            layerOrder: 1,
-            flipX: false,
-            groupId: g,
-            animOffsetMs: (ci * 370 + 110) % 1400,
-          });
-          placedSeated++;
-        } else {
-          entities.push({
+        entities.push(
+          {
             id: `${g}_stool_l`,
             spriteId: ci % 2 === 0 ? "stool_red" : "stool_blue",
             category: "prop",
@@ -995,26 +1013,8 @@ export function buildAlleyScene(
             sortY: slot.y + 1,
             layerOrder: 0,
             groupId: g,
-          });
-        }
-
-        if (placedSeated < targetSeated && (tier === "high" || ci < 2)) {
-          entities.push({
-            id: `${g}_cust_r`,
-            spriteId: seatedOrder[placedSeated % seatedOrder.length]!,
-            category: "character",
-            renderPass: "ySorted",
-            x: slot.x + 16,
-            y: slot.y + 3,
-            sortY: slot.y + 3,
-            layerOrder: 1,
-            flipX: true,
-            groupId: g,
-            animOffsetMs: (ci * 510 + 420) % 1400,
-          });
-          placedSeated++;
-        } else {
-          entities.push({
+          },
+          {
             id: `${g}_stool_r`,
             spriteId: ci % 2 === 0 ? "stool_blue" : "stool_red",
             category: "prop",
@@ -1024,28 +1024,11 @@ export function buildAlleyScene(
             sortY: slot.y + 1,
             layerOrder: 0,
             groupId: g,
-          });
-        }
+          },
+        );
       }
-      seatedCustomers = placedSeated;
-
-      const standSubset = STANDING_SLOTS.slice(0, targetStanding);
-      for (let i = 0; i < standSubset.length; i++) {
-        const slot = standSubset[i]!;
-        entities.push({
-          id: slot.id,
-          spriteId: "char_standing_a",
-          category: "character",
-          renderPass: "ySorted",
-          x: slot.x,
-          y: slot.y,
-          sortY: slot.y,
-          layerOrder: 1,
-          flipX: slot.flipX,
-          animOffsetMs: i * 480,
-        });
-      }
-      standingCustomers = standSubset.length;
+      seatedCustomers = targetSeated;
+      standingCustomers = targetStanding;
 
       const chosenVehicles = rng.shuffle(VEHICLE_POOL).slice(0, targetVehicles);
       const vehicleSlotSubset =
@@ -1070,33 +1053,7 @@ export function buildAlleyScene(
         });
       }
       vehiclesCount = vehicleSlotSubset.length;
-
-      const pedChoices = rng.shuffle(PEDESTRIAN_POOL);
-      const pedSlots =
-        targetPedestrians === 1
-          ? [PEDESTRIAN_SLOTS[3]!]
-          : targetPedestrians === 2
-            ? [PEDESTRIAN_SLOTS[1]!, PEDESTRIAN_SLOTS[3]!]
-            : [...PEDESTRIAN_SLOTS].slice(0, targetPedestrians);
-
-      for (let i = 0; i < pedSlots.length; i++) {
-        const slot = pedSlots[i]!;
-        const spriteId: SpriteId =
-          slot.id === "ped_4" ? "char_student_a" : pedChoices[i % pedChoices.length]!;
-        entities.push({
-          id: slot.id,
-          spriteId,
-          category: "character",
-          renderPass: "ySorted",
-          x: slot.x,
-          y: slot.y,
-          sortY: slot.y,
-          layerOrder: 1,
-          flipX: slot.flipX,
-          animOffsetMs: i * 620,
-        });
-      }
-      pedestriansCount = pedSlots.length;
+      pedestriansCount = targetPedestrians;
     }
 
     if (hasLongStreak) {
@@ -1226,6 +1183,7 @@ export function buildAlleyScene(
     cafeOpen,
     room17Lit,
     seed,
+    seeds,
     moodCaption: classification.summaryLabel,
     moodVietnamese: classification.moodVietnamese,
     counts: {

@@ -1,5 +1,6 @@
 import { getSpriteMeta, TILE_REGISTRY, type SheetId, type SpriteId } from "@/assets/registry";
 import type { LoadedAssetAtlas } from "@/assets/loader";
+import { sortSceneEntities } from "@/engine/depth-sort";
 import type { AlleySceneModel, OverheadWire, SceneEntity } from "@/engine/scene-types";
 import { SCENE_HEIGHT, SCENE_WIDTH } from "@/engine/tilemap";
 import { computeDrawRect, type CameraState } from "./camera";
@@ -8,6 +9,7 @@ import { renderLightingPass, renderSky } from "./lighting";
 export interface RenderOptions {
   elapsedMs?: number;
   reducedMotion?: boolean;
+  dynamicEntities?: readonly SceneEntity[];
   onMissingAsset?: (key: string) => void;
 }
 
@@ -210,20 +212,34 @@ export function renderAlleyScene(
     }
   }
 
-  // Layer 4: Depth-sorted props, vehicles, details, characters, and FX
-  for (const entity of scene.entities) {
-    if (entity.renderPass !== "ySorted") continue;
+  // Layer 4: Depth-sorted props, vehicles, details, characters, simulated NPCs/animals, and FX
+  const ySortedEntities =
+    options.dynamicEntities && options.dynamicEntities.length > 0
+      ? sortSceneEntities([
+          ...scene.entities.filter((e) => e.renderPass === "ySorted"),
+          ...options.dynamicEntities.filter((e) => e.renderPass === "ySorted"),
+        ])
+      : scene.entities.filter((e) => e.renderPass === "ySorted");
+
+  for (const entity of ySortedEntities) {
     drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets, options.onMissingAsset);
     drawnEntities++;
   }
 
-  // Layer 5: Overhead awning valance, hanging bulb/lantern, garlands, and tangled wires
+  // Layer 5: Overhead awning valance, hanging bulb/lantern, garlands, wires, birds, and falling leaves
   for (const entity of scene.entities) {
     if (entity.renderPass !== "overhead") continue;
     drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets, options.onMissingAsset);
     drawnEntities++;
   }
   drawOverheadWires(ctx, scene.wires, scene.lightingMode === "night");
+  if (options.dynamicEntities) {
+    for (const entity of options.dynamicEntities) {
+      if (entity.renderPass !== "overhead") continue;
+      drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets, options.onMissingAsset);
+      drawnEntities++;
+    }
+  }
 
   // Layer 6: Atmospheric Day / Night lighting pass
   renderLightingPass(ctx, scene, elapsedMs, reducedMotion);
@@ -273,6 +289,7 @@ export class WorldRenderCache {
     assets: LoadedAssetAtlas,
     elapsedMs: number,
     reducedMotion: boolean,
+    dynamicEntities?: readonly SceneEntity[],
   ): void {
     const key = `${scene.seed}|${scene.lightingMode}|${scene.cafeOpen ? "1" : "0"}|${scene.room17Lit ? "1" : "0"}|${assets.missing.size}`;
     const missingAssets: string[] = [];
@@ -304,8 +321,15 @@ export class WorldRenderCache {
       }
     }
 
-    for (const entity of scene.entities) {
-      if (entity.renderPass !== "ySorted") continue;
+    const ySortedEntities =
+      dynamicEntities && dynamicEntities.length > 0
+        ? sortSceneEntities([
+            ...scene.entities.filter((e) => e.renderPass === "ySorted"),
+            ...dynamicEntities.filter((e) => e.renderPass === "ySorted"),
+          ])
+        : scene.entities.filter((e) => e.renderPass === "ySorted");
+
+    for (const entity of ySortedEntities) {
       drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets);
     }
 
@@ -314,6 +338,12 @@ export class WorldRenderCache {
       drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets);
     }
     drawOverheadWires(ctx, scene.wires, scene.lightingMode === "night");
+    if (dynamicEntities) {
+      for (const entity of dynamicEntities) {
+        if (entity.renderPass !== "overhead") continue;
+        drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets);
+      }
+    }
 
     renderLightingPass(ctx, scene, elapsedMs, reducedMotion);
 

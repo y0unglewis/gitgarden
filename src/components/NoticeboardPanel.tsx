@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SITE_CONFIG } from "@/config/site";
 import type { LightingMode } from "@/engine/scene-types";
 
@@ -21,6 +21,16 @@ export function NoticeboardPanel({
 }: NoticeboardPanelProps) {
   const [draft, setDraft] = useState(message);
   const [savedNotice, setSavedNotice] = useState(false);
+  const savedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current !== null) {
+        window.clearTimeout(savedTimerRef.current);
+        savedTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const isNight = lightingMode === "night";
   const surface = isNight ? "hud-night" : "hud-day";
@@ -35,7 +45,13 @@ export function NoticeboardPanel({
     onSaveMessage(cleaned);
     setDraft(cleaned);
     setSavedNotice(true);
-    window.setTimeout(() => setSavedNotice(false), 1800);
+    if (savedTimerRef.current !== null) {
+      window.clearTimeout(savedTimerRef.current);
+    }
+    savedTimerRef.current = window.setTimeout(() => {
+      setSavedNotice(false);
+      savedTimerRef.current = null;
+    }, 1800);
   };
 
   return (
@@ -45,7 +61,7 @@ export function NoticeboardPanel({
       data-testid="noticeboard-panel"
       onPointerDown={(e) => e.stopPropagation()}
       onWheel={(e) => e.stopPropagation()}
-      className={`fixed left-1/2 top-1/2 z-40 w-[min(calc(100vw-24px),380px)] -translate-x-1/2 -translate-y-1/2 rounded-sm border-2 p-4 text-xs leading-relaxed ${
+      className={`fixed left-1/2 top-1/2 z-40 max-h-[calc(100dvh-24px)] w-[min(calc(100vw-24px),380px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-sm border-2 p-3 sm:p-4 text-xs leading-relaxed ${
         isNight ? "border-[#8f6940]/70" : "border-[#734b2e]/75"
       } ${surface}`}
     >

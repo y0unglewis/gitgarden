@@ -78,8 +78,24 @@ export const ASSET_SHEETS: Record<SheetId, AssetSheetMeta> = {
     url: "/assets/alley-v1/personal-landmarks-sheet.png",
     fileName: "personal-landmarks-sheet.png",
     width: 320,
-    height: 192,
-    description: "Komorebi tree & dappled sunlight, seal café mascot, noticeboard, HCMUTE flagpole, bike rack, students, details",
+    height: 224,
+    description: "Komorebi tree & bench, seal café mascot, noticeboard, HCMUTE flagpole, campus board, students, micro-details",
+  },
+  livingActors: {
+    id: "livingActors",
+    url: "/assets/alley-v1/living-actors-sheet.png",
+    fileName: "living-actors-sheet.png",
+    width: 512,
+    height: 320,
+    description: "Animated walking NPCs, storefront workers, seated readers/drinkers, crouching mechanic, and road traffic riders",
+  },
+  animals: {
+    id: "animals",
+    url: "/assets/alley-v1/animals-sheet.png",
+    fileName: "animals-sheet.png",
+    width: 256,
+    height: 128,
+    description: "Independent neighborhood cats, golden dog, perched/flying birds, and falling leaf particles",
   },
 };
 
@@ -424,6 +440,164 @@ export const SPRITE_REGISTRY = {
     id: "char_student_b", sheet: "personalLandmarks", x: 44, y: 88, w: 18, h: 32, anchorX: 9, anchorY: 31,
     animation: { frames: 2, frameDurationMs: 1080, frameStrideX: 18, frameStrideY: 0 },
     footprint: { w: 12, h: 6, offsetX: -6, offsetY: -5 },
+  },
+
+  // Phase 1.3 Personal Landmarks & Micro-Details
+  komorebi_bench: {
+    id: "komorebi_bench", sheet: "personalLandmarks", x: 0, y: 132, w: 34, h: 16, anchorX: 17, anchorY: 14,
+    footprint: { w: 30, h: 7, offsetX: -15, offsetY: -6 },
+  },
+  wind_chime: {
+    id: "wind_chime", sheet: "personalLandmarks", x: 44, y: 132, w: 10, h: 16, anchorX: 5, anchorY: 0,
+    animation: { frames: 2, frameDurationMs: 850, frameStrideX: 10, frameStrideY: 0 },
+  },
+  ceiling_fan: {
+    id: "ceiling_fan", sheet: "personalLandmarks", x: 72, y: 132, w: 24, h: 10, anchorX: 12, anchorY: 0,
+    animation: { frames: 2, frameDurationMs: 170, frameStrideX: 24, frameStrideY: 0 },
+  },
+  hcmute_noticeboard: {
+    id: "hcmute_noticeboard", sheet: "personalLandmarks", x: 132, y: 132, w: 22, h: 22, anchorX: 11, anchorY: 21,
+    footprint: { w: 18, h: 6, offsetX: -9, offsetY: -5 },
+  },
+  recycling_bin: {
+    id: "recycling_bin", sheet: "personalLandmarks", x: 164, y: 132, w: 14, h: 18, anchorX: 7, anchorY: 17,
+    footprint: { w: 10, h: 6, offsetX: -5, offsetY: -5 },
+  },
+  motorbike_helmet: { id: "motorbike_helmet", sheet: "personalLandmarks", x: 188, y: 132, w: 10, h: 10, anchorX: 5, anchorY: 9 },
+  newspaper_stack: {
+    id: "newspaper_stack", sheet: "personalLandmarks", x: 206, y: 132, w: 14, h: 12, anchorX: 7, anchorY: 11,
+    footprint: { w: 12, h: 6, offsetX: -6, offsetY: -5 },
+  },
+  delivery_box: {
+    id: "delivery_box", sheet: "personalLandmarks", x: 228, y: 132, w: 16, h: 14, anchorX: 8, anchorY: 13,
+    footprint: { w: 14, h: 6, offsetX: -7, offsetY: -5 },
+  },
+  utility_meter: { id: "utility_meter", sheet: "personalLandmarks", x: 254, y: 132, w: 10, h: 14, anchorX: 5, anchorY: 7 },
+  tea_glass: { id: "tea_glass", sheet: "personalLandmarks", x: 272, y: 132, w: 8, h: 10, anchorX: 4, anchorY: 9 },
+  iced_coffee_seal: { id: "iced_coffee_seal", sheet: "personalLandmarks", x: 288, y: 132, w: 8, h: 10, anchorX: 4, anchorY: 9 },
+
+  // Phase 1.3 Living Actors (4-frame walking cycles)
+  npc_student_a_walk: {
+    id: "npc_student_a_walk", sheet: "livingActors", x: 0, y: 0, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 4, frameDurationMs: 190, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_student_b_walk: {
+    id: "npc_student_b_walk", sheet: "livingActors", x: 80, y: 0, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 4, frameDurationMs: 195, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_pedestrian_a_walk: {
+    id: "npc_pedestrian_a_walk", sheet: "livingActors", x: 160, y: 0, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 4, frameDurationMs: 210, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_pedestrian_b_walk: {
+    id: "npc_pedestrian_b_walk", sheet: "livingActors", x: 240, y: 0, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 4, frameDurationMs: 205, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_shopper_bag_walk: {
+    id: "npc_shopper_bag_walk", sheet: "livingActors", x: 320, y: 0, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 4, frameDurationMs: 215, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_coffee_cust_walk: {
+    id: "npc_coffee_cust_walk", sheet: "livingActors", x: 400, y: 0, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 4, frameDurationMs: 205, frameStrideX: 18, frameStrideY: 0 },
+  },
+
+  // Phase 1.3 Storefront Action & Idle Actors
+  npc_student_a_idle: {
+    id: "npc_student_a_idle", sheet: "livingActors", x: 0, y: 40, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 2, frameDurationMs: 1100, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_student_b_idle: {
+    id: "npc_student_b_idle", sheet: "livingActors", x: 44, y: 40, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 2, frameDurationMs: 1150, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_barista_work: {
+    id: "npc_barista_work", sheet: "livingActors", x: 88, y: 40, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 2, frameDurationMs: 780, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_banhmi_vendor_work: {
+    id: "npc_banhmi_vendor_work", sheet: "livingActors", x: 132, y: 40, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 2, frameDurationMs: 700, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_grocery_owner_idle: {
+    id: "npc_grocery_owner_idle", sheet: "livingActors", x: 176, y: 40, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 2, frameDurationMs: 1200, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_bookstore_owner_idle: {
+    id: "npc_bookstore_owner_idle", sheet: "livingActors", x: 220, y: 40, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 2, frameDurationMs: 1350, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_coffee_cust_drink: {
+    id: "npc_coffee_cust_drink", sheet: "livingActors", x: 0, y: 80, w: 18, h: 28, anchorX: 9, anchorY: 27,
+    animation: { frames: 2, frameDurationMs: 1400, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_reader_sit: {
+    id: "npc_reader_sit", sheet: "livingActors", x: 44, y: 80, w: 18, h: 28, anchorX: 9, anchorY: 27,
+    animation: { frames: 2, frameDurationMs: 1800, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_mechanic_work: {
+    id: "npc_mechanic_work", sheet: "livingActors", x: 88, y: 80, w: 20, h: 28, anchorX: 10, anchorY: 27,
+    animation: { frames: 2, frameDurationMs: 650, frameStrideX: 20, frameStrideY: 0 },
+  },
+
+  // Phase 1.3 Directional Road Traffic Riders
+  traffic_motorbike_a: {
+    id: "traffic_motorbike_a", sheet: "livingActors", x: 0, y: 120, w: 42, h: 32, anchorX: 21, anchorY: 30,
+    animation: { frames: 2, frameDurationMs: 140, frameStrideX: 42, frameStrideY: 0 },
+  },
+  traffic_motorbike_b: {
+    id: "traffic_motorbike_b", sheet: "livingActors", x: 96, y: 120, w: 42, h: 32, anchorX: 21, anchorY: 30,
+    animation: { frames: 2, frameDurationMs: 140, frameStrideX: 42, frameStrideY: 0 },
+  },
+  traffic_delivery_rider: {
+    id: "traffic_delivery_rider", sheet: "livingActors", x: 192, y: 120, w: 44, h: 32, anchorX: 22, anchorY: 30,
+    animation: { frames: 2, frameDurationMs: 140, frameStrideX: 44, frameStrideY: 0 },
+  },
+  traffic_cyclist: {
+    id: "traffic_cyclist", sheet: "livingActors", x: 296, y: 120, w: 38, h: 32, anchorX: 19, anchorY: 30,
+    animation: { frames: 2, frameDurationMs: 180, frameStrideX: 38, frameStrideY: 0 },
+  },
+
+  // Phase 1.3 Independent Animals & Ambient Falling Leaf
+  animal_cat_walk: {
+    id: "animal_cat_walk", sheet: "animals", x: 0, y: 0, w: 18, h: 14, anchorX: 9, anchorY: 13,
+    animation: { frames: 2, frameDurationMs: 240, frameStrideX: 18, frameStrideY: 0 },
+  },
+  animal_cat_sit: {
+    id: "animal_cat_sit", sheet: "animals", x: 44, y: 0, w: 18, h: 14, anchorX: 9, anchorY: 13,
+    animation: { frames: 2, frameDurationMs: 750, frameStrideX: 18, frameStrideY: 0 },
+  },
+  animal_cat_sleep: {
+    id: "animal_cat_sleep", sheet: "animals", x: 88, y: 0, w: 18, h: 14, anchorX: 9, anchorY: 13,
+    animation: { frames: 2, frameDurationMs: 1500, frameStrideX: 18, frameStrideY: 0 },
+  },
+  animal_cat_stretch: {
+    id: "animal_cat_stretch", sheet: "animals", x: 132, y: 0, w: 18, h: 14, anchorX: 9, anchorY: 13,
+    animation: { frames: 2, frameDurationMs: 650, frameStrideX: 18, frameStrideY: 0 },
+  },
+  animal_dog_walk: {
+    id: "animal_dog_walk", sheet: "animals", x: 0, y: 28, w: 22, h: 16, anchorX: 11, anchorY: 15,
+    animation: { frames: 2, frameDurationMs: 280, frameStrideX: 22, frameStrideY: 0 },
+  },
+  animal_dog_sit: {
+    id: "animal_dog_sit", sheet: "animals", x: 52, y: 28, w: 22, h: 16, anchorX: 11, anchorY: 15,
+    animation: { frames: 2, frameDurationMs: 700, frameStrideX: 22, frameStrideY: 0 },
+  },
+  animal_dog_lie: {
+    id: "animal_dog_lie", sheet: "animals", x: 104, y: 28, w: 22, h: 16, anchorX: 11, anchorY: 15,
+    animation: { frames: 2, frameDurationMs: 1600, frameStrideX: 22, frameStrideY: 0 },
+  },
+  animal_bird_perch: {
+    id: "animal_bird_perch", sheet: "animals", x: 0, y: 60, w: 12, h: 10, anchorX: 6, anchorY: 9,
+    animation: { frames: 2, frameDurationMs: 1200, frameStrideX: 12, frameStrideY: 0 },
+  },
+  animal_bird_fly: {
+    id: "animal_bird_fly", sheet: "animals", x: 32, y: 60, w: 12, h: 10, anchorX: 6, anchorY: 9,
+    animation: { frames: 2, frameDurationMs: 160, frameStrideX: 12, frameStrideY: 0 },
+  },
+  fx_falling_leaf: {
+    id: "fx_falling_leaf", sheet: "animals", x: 64, y: 60, w: 6, h: 6, anchorX: 3, anchorY: 3,
+    animation: { frames: 2, frameDurationMs: 420, frameStrideX: 6, frameStrideY: 0 },
   },
 
   // Phase 1.1 Neighborhood Expansion Props & Characters

@@ -10,6 +10,8 @@ export const SheetIdSchema = z.enum([
   "neighborhoodBuildings",
   "neighborhoodProps",
   "personalLandmarks",
+  "livingActors",
+  "animals",
 ]);
 export type SheetId = z.infer<typeof SheetIdSchema>;
 

@@ -13,6 +13,8 @@ import { buildDetailsSheet } from "./details-sprites";
 import { buildNeighborhoodBuildingsSheet } from "./neighborhood-buildings-sheet";
 import { buildNeighborhoodPropsSheet } from "./neighborhood-props-sheet";
 import { buildPersonalLandmarksSheet } from "./personal-landmarks-sheet";
+import { buildLivingActorsSheet } from "./living-actors-sheet";
+import { buildAnimalsSheet } from "./animals-sheet";
 
 const OUT_DIR = path.resolve(process.cwd(), "public/assets/alley-v1");
 
@@ -34,6 +36,8 @@ function main(): void {
     ["neighborhoodBuildings", buildNeighborhoodBuildingsSheet],
     ["neighborhoodProps", buildNeighborhoodPropsSheet],
     ["personalLandmarks", buildPersonalLandmarksSheet],
+    ["livingActors", buildLivingActorsSheet],
+    ["animals", buildAnimalsSheet],
   ];
 
   let totalBytes = 0;

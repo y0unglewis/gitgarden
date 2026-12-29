@@ -64,7 +64,7 @@ async function getNoticeboardScreenCenter(page: Page) {
   });
 }
 
-test.describe("GitHem Phase 1.2 — Personal Landmarks & Neighborhood", () => {
+test.describe("GitHem Phase 1.3 — Living Neighborhood & Personal Landmarks", () => {
   test("renders official GitHem branding (no diacritics), creator credit, and Info/GitGarden panel", async ({ page }) => {
     await page.goto("/");
     await waitForCanvasReady(page);
@@ -266,17 +266,112 @@ test.describe("GitHem Phase 1.2 — Personal Landmarks & Neighborhood", () => {
     }
   });
 
-  test("visual regression: Phase 1.2 Day and Night neighborhood scenes", async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.setViewportSize({ width: 1366, height: 768 });
-    await page.goto("/");
+  test("canceling a pointer gesture on the noticeboard does NOT open the dialog", async ({ page }) => {
+    await page.goto("/?freezeClock=1");
     await waitForCanvasReady(page);
 
-    await expect(page).toHaveScreenshot("phase12-day-1366x768.png");
+    const pt = await getNoticeboardScreenCenter(page);
+    await page.evaluate(({ x, y }) => {
+      const canvas = document.querySelector('[data-testid="alley-canvas"]') as HTMLCanvasElement;
+      canvas.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, pointerId: 42, clientX: x, clientY: y }));
+      canvas.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true, cancelable: true, pointerId: 42, clientX: x, clientY: y }));
+    }, pt);
+    await page.waitForTimeout(100);
+    await expect(page.getByTestId("noticeboard-panel")).toBeHidden();
+  });
 
-    await page.getByTestId("lighting-btn-night").click();
-    await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-lighting", "night");
+  test("pressing Escape closes the noticeboard even when the textarea has focus", async ({ page }) => {
+    await page.goto("/?freezeClock=1");
+    await waitForCanvasReady(page);
+
+    await page.getByTestId("noticeboard-btn").click();
+    await expect(page.getByTestId("noticeboard-panel")).toBeVisible();
+    const input = page.getByTestId("noticeboard-note-input");
+    await input.focus();
+    await expect(input).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("noticeboard-panel")).toBeHidden();
+  });
+
+  test("noticeboard dialog fits and stays usable on 375x812 mobile viewport", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto("/?freezeClock=1");
+    await waitForCanvasReady(page);
+
+    await page.getByTestId("noticeboard-btn").click();
+    const panel = page.getByTestId("noticeboard-panel");
+    await expect(panel).toBeVisible();
+    const box = await panel.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(375);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(812);
+    await expect(page.getByTestId("noticeboard-save-btn")).toBeVisible();
+    await expect(page.getByTestId("noticeboard-close-btn")).toBeVisible();
+  });
+
+  test("living simulation populates NPCs and animals even during quiet zero-activity state", async ({ page }) => {
+    await page.goto("/?freezeClock=1&fixture=no-activity&lighting=day");
+    await waitForCanvasReady(page);
+
+    const meta = await page.evaluate(() => {
+      const c = document.querySelector('[data-testid="alley-canvas"]') as HTMLCanvasElement;
+      return {
+        npcs: Number(c.dataset.npcCount ?? "0"),
+        animals: Number(c.dataset.animalCount ?? "0"),
+        frozen: c.dataset.simFrozen,
+      };
+    });
+    expect(meta.frozen).toBe("true");
+    expect(meta.animals).toBeGreaterThanOrEqual(5);
+    expect(meta.npcs).toBeGreaterThanOrEqual(2);
+  });
+
+  test("visual regression: quiet day, busy day, busy night, HCMUTE, Residence 17, and Komorebi details", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1366, height: 768 });
+
+    // 1. Quiet daytime
+    await page.goto("/?freezeClock=1&fixture=no-activity&lighting=day");
+    await waitForCanvasReady(page);
+    await expect(page).toHaveScreenshot("phase13-quiet-day.png");
+
+    // 2. Busy daytime
+    await page.goto("/?freezeClock=1&fixture=high-activity&lighting=day");
+    await waitForCanvasReady(page);
+    await expect(page).toHaveScreenshot("phase13-busy-day.png");
+
+    // 3. Busy nighttime
+    await page.goto("/?freezeClock=1&fixture=high-activity&lighting=night");
+    await waitForCanvasReady(page);
+    await expect(page).toHaveScreenshot("phase13-busy-night.png");
+
+    // 4. HCMUTE campus detail (zoomed in on right side)
+    await page.goto("/?freezeClock=1&fixture=high-activity&lighting=day");
+    await waitForCanvasReady(page);
+    await page.evaluate(() => {
+      (window as unknown as { __GITHEM_DEBUG__: { setCamera: (x: number, y: number, z: number) => void } }).__GITHEM_DEBUG__.setCamera(836, 265, 3);
+    });
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-    await expect(page).toHaveScreenshot("phase12-night-1366x768.png");
+    await expect(page).toHaveScreenshot("phase13-detail-hcmute.png");
+
+    // 5. Residence No. 17 upstairs room & Rosé pixel-art portrait detail (night lit!)
+    await page.goto("/?freezeClock=1&fixture=high-activity&lighting=night");
+    await waitForCanvasReady(page);
+    await page.evaluate(() => {
+      (window as unknown as { __GITHEM_DEBUG__: { setCamera: (x: number, y: number, z: number) => void } }).__GITHEM_DEBUG__.setCamera(298, 206, 4);
+    });
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await expect(page).toHaveScreenshot("phase13-detail-residence17.png");
+
+    // 6. Komorebi bookstore detail (木漏れ日, reading bench, reader, owner)
+    await page.goto("/?freezeClock=1&fixture=high-activity&lighting=day");
+    await waitForCanvasReady(page);
+    await page.evaluate(() => {
+      (window as unknown as { __GITHEM_DEBUG__: { setCamera: (x: number, y: number, z: number) => void } }).__GITHEM_DEBUG__.setCamera(72, 326, 3.5);
+    });
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await expect(page).toHaveScreenshot("phase13-detail-komorebi.png");
   });
 });

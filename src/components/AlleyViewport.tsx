@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { AssetLoader, type LoadedAssetAtlas } from "@/assets/loader";
 import type { AlleySceneModel, InteractiveSpot } from "@/engine/scene-types";
 import { SCENE_HEIGHT, SCENE_WIDTH } from "@/engine/tilemap";
-import { startAlleyAnimationLoop } from "@/renderer/animation-loop";
+import { startLivingSimulationLoop } from "@/renderer/animation-loop";
 import {
   canPanCamera,
   clampCamera,
@@ -21,6 +21,7 @@ interface AlleyViewportProps {
   camera: CameraState;
   viewportW: number;
   viewportH: number;
+  freezeClock?: boolean;
   onViewportResize: (width: number, height: number) => void;
   onCameraChange: (next: CameraState) => void;
   onSelectInteractiveSpot: (spotId: InteractiveSpot["id"]) => void;
@@ -32,6 +33,7 @@ export function AlleyViewport({
   camera,
   viewportW,
   viewportH,
+  freezeClock = false,
   onViewportResize,
   onCameraChange,
   onSelectInteractiveSpot,
@@ -144,17 +146,25 @@ export function AlleyViewport({
     }
     const cache = cacheRef.current;
 
-    const stop = startAlleyAnimationLoop({
+    const stop = startLivingSimulationLoop({
       scene,
       reducedMotion,
-      onFrame: (elapsedMs) => {
-        cache.renderFrame(scene, atlas, elapsedMs, reducedMotion);
+      freezeClock,
+      onRender: (elapsedMs, dynamicEntities, sim) => {
+        cache.renderFrame(scene, atlas, elapsedMs, reducedMotion, dynamicEntities);
+        const canvas = canvasRef.current;
+        if (canvas) {
+          canvas.dataset.npcCount = String(sim.npcs.length);
+          canvas.dataset.animalCount = String(sim.animals.length);
+          canvas.dataset.trafficCount = String(sim.traffic.length);
+          canvas.dataset.simFrozen = reducedMotion || freezeClock ? "true" : "false";
+        }
         blitNow();
       },
     });
 
     return stop;
-  }, [scene, atlas, reducedMotion]);
+  }, [scene, atlas, reducedMotion, freezeClock]);
 
   useEffect(() => {
     if (!atlas || !cacheRef.current) return;
@@ -179,7 +189,11 @@ export function AlleyViewport({
       lastY: e.clientY,
       moved: false,
     };
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Synthetic pointer events may not hold an active pointer capture
+    }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -228,10 +242,11 @@ export function AlleyViewport({
     onCameraChange(next);
   };
 
-  const endDrag = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!dragRef.current.active || dragRef.current.pointerId !== e.pointerId) return;
     const wasClick = !dragRef.current.moved;
     dragRef.current.active = false;
+    dragRef.current.moved = false;
     setIsDragging(false);
 
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
@@ -253,6 +268,19 @@ export function AlleyViewport({
       if (hit) {
         onSelectInteractiveSpot(hit.id);
       }
+    }
+  };
+
+  /** Canceled pointer gestures MUST reset drag state and NEVER trigger a noticeboard click. */
+  const handlePointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (dragRef.current.pointerId === e.pointerId) {
+      dragRef.current.active = false;
+      dragRef.current.moved = false;
+      dragRef.current.pointerId = -1;
+    }
+    setIsDragging(false);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
     }
   };
 
@@ -298,8 +326,8 @@ export function AlleyViewport({
         data-center-y={camera.centerY.toFixed(1)}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
         onPointerLeave={() => {
           hoveredSpotRef.current = null;
           setHoverSpotId(null);

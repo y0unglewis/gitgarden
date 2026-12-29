@@ -1,10 +1,16 @@
 import { getSpriteMeta, type SpriteId } from "@/assets/registry";
-import type { AlleySceneModel } from "@/engine/scene-types";
+import type { AlleySceneModel, SceneEntity } from "@/engine/scene-types";
+import {
+  SIMULATION_CAPS,
+  createInitialSimulation,
+  projectSimulationEntities,
+  stepSimulation,
+} from "@/engine/simulation/simulation-engine";
+import type { SimulationState } from "@/engine/simulation/types";
 
 /**
  * Computes a compact signature string representing the exact discrete animation
  * frame of every animated entity + nocturnal light shimmer step.
- * Used to avoid unnecessary full-scene canvas redraws at 60fps.
  */
 export function computeAnimationSignature(
   scene: AlleySceneModel,
@@ -39,15 +45,11 @@ export interface AnimationControllerOptions {
 }
 
 /**
- * Starts a lightweight requestAnimationFrame loop that:
- * - redraws ONLY when discrete animation frames change,
- * - pauses cleanly when the document tab is hidden,
- * - stops immediately when prefers-reduced-motion is active.
+ * Legacy lightweight RAF loop for static-entity animations (kept for compatibility).
  */
 export function startAlleyAnimationLoop(options: AnimationControllerOptions): () => void {
   const { scene, reducedMotion, onFrame } = options;
 
-  // Always paint the initial crisp static frame
   onFrame(0);
   if (reducedMotion) {
     return () => {};
@@ -79,6 +81,77 @@ export function startAlleyAnimationLoop(options: AnimationControllerOptions): ()
         lastSignature = sig;
         onFrame(elapsed);
       }
+    }
+  };
+
+  document.addEventListener("visibilitychange", handleVisibility);
+  rafId = window.requestAnimationFrame(tick);
+
+  return () => {
+    stopped = true;
+    window.cancelAnimationFrame(rafId);
+    document.removeEventListener("visibilitychange", handleVisibility);
+  };
+}
+
+export interface LivingSimulationLoopOptions {
+  scene: AlleySceneModel;
+  reducedMotion: boolean;
+  freezeClock?: boolean;
+  /** Optional minimum ms between Canvas redraws (default 33ms ≈ 30fps) */
+  frameIntervalMs?: number;
+  onRender: (elapsedMs: number, dynamicEntities: SceneEntity[], sim: SimulationState) => void;
+}
+
+/**
+ * Delta-time requestAnimationFrame loop driving the living neighborhood simulation:
+ * - Zero React state updates per frame
+ * - Clamps delta time (`<= SIMULATION_CAPS.MAX_DT_MS`) after tab suspension
+ * - Pauses cleanly when `document.hidden === true`
+ * - Immediately paints deterministic `t = 0` frame and halts when `reducedMotion` or `freezeClock` is enabled
+ */
+export function startLivingSimulationLoop(options: LivingSimulationLoopOptions): () => void {
+  const { scene, reducedMotion, freezeClock = false, frameIntervalMs = 33, onRender } = options;
+
+  const sim = createInitialSimulation(scene);
+  onRender(0, projectSimulationEntities(sim), sim);
+
+  if (reducedMotion || freezeClock) {
+    return () => {};
+  }
+
+  let rafId = 0;
+  let stopped = false;
+  let lastNow = performance.now();
+  let accumulatorMs = 0;
+
+  const tick = (now: number): void => {
+    if (stopped) return;
+    if (document.hidden) {
+      lastNow = now;
+      rafId = window.requestAnimationFrame(tick);
+      return;
+    }
+
+    const rawDt = now - lastNow;
+    lastNow = now;
+    const clampedDt = Math.max(0, Math.min(rawDt, SIMULATION_CAPS.MAX_DT_MS));
+    stepSimulation(sim, clampedDt, scene);
+
+    accumulatorMs += clampedDt;
+    if (accumulatorMs >= frameIntervalMs) {
+      accumulatorMs = accumulatorMs % frameIntervalMs;
+      onRender(sim.elapsedMs, projectSimulationEntities(sim), sim);
+    }
+
+    rafId = window.requestAnimationFrame(tick);
+  };
+
+  const handleVisibility = (): void => {
+    if (!document.hidden && !stopped) {
+      lastNow = performance.now();
+      accumulatorMs = 0;
+      onRender(sim.elapsedMs, projectSimulationEntities(sim), sim);
     }
   };
 

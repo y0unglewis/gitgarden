@@ -1,5 +1,6 @@
 import type { SpriteId } from "@/assets/registry";
 import type { ActivityTier } from "@/domain/activity/classify";
+import type { SceneSeeds } from "./seed";
 import type { GroundTilePlacement } from "./tilemap";
 
 export type LightingMode = "day" | "night";
@@ -75,6 +76,7 @@ export interface AlleySceneModel {
   cafeOpen: boolean;
   room17Lit: boolean;
   seed: number;
+  seeds: SceneSeeds;
   moodCaption: string;
   moodVietnamese: string;
   counts: {

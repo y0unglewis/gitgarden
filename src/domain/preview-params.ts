@@ -26,6 +26,7 @@ export interface ParsedPreviewParams {
   freezeClock: boolean;
   githubUser: string | null;
   invalidGithubUser: string | null;
+  artMode: "legacy" | "hd";
 }
 
 /**
@@ -60,6 +61,7 @@ export function parsePreviewParams(search: string | URLSearchParams): ParsedPrev
   const timeZoneOverride = rawTz && isValidIanaTimeZone(rawTz) ? rawTz.trim() : null;
 
   const freezeClock = params.get("freezeClock") === "1";
+  const artMode: "legacy" | "hd" = params.get("art") === "hd" ? "hd" : "legacy";
 
   let githubUser: string | null = null;
   let invalidGithubUser: string | null = null;
@@ -81,5 +83,6 @@ export function parsePreviewParams(search: string | URLSearchParams): ParsedPrev
     freezeClock,
     githubUser,
     invalidGithubUser,
+    artMode,
   };
 }

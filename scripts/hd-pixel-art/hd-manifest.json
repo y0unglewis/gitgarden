@@ -1,0 +1,557 @@
+{
+  "worldWidth": 1440,
+  "worldHeight": 810,
+  "totalBytes": 1042757,
+  "sheets": {
+    "hdSkyline": {
+      "id": "hdSkyline",
+      "url": "/assets/hd-v1/hd-skyline-sheet.png",
+      "fileName": "hd-skyline-sheet.png",
+      "width": 1448,
+      "height": 626,
+      "bytes": 556500
+    },
+    "hdCafeArch": {
+      "id": "hdCafeArch",
+      "url": "/assets/hd-v1/hd-cafe-arch-sheet.png",
+      "fileName": "hd-cafe-arch-sheet.png",
+      "width": 764,
+      "height": 556,
+      "bytes": 261617
+    },
+    "hdProps": {
+      "id": "hdProps",
+      "url": "/assets/hd-v1/hd-props-sheet.png",
+      "fileName": "hd-props-sheet.png",
+      "width": 938,
+      "height": 308,
+      "bytes": 86026
+    },
+    "hdCharacters": {
+      "id": "hdCharacters",
+      "url": "/assets/hd-v1/hd-characters-sheet.png",
+      "fileName": "hd-characters-sheet.png",
+      "width": 852,
+      "height": 206,
+      "bytes": 74469
+    },
+    "hdGroundFg": {
+      "id": "hdGroundFg",
+      "url": "/assets/hd-v1/hd-ground-and-fg-sheet.png",
+      "fileName": "hd-ground-and-fg-sheet.png",
+      "width": 836,
+      "height": 146,
+      "bytes": 64145
+    }
+  },
+  "sprites": {
+    "hd_skyline_strip": {
+      "id": "hd_skyline_strip",
+      "sheet": "hdSkyline",
+      "x": 4,
+      "y": 4,
+      "w": 1440,
+      "h": 172,
+      "anchorX": 0,
+      "anchorY": 172
+    },
+    "hd_flank_left": {
+      "id": "hd_flank_left",
+      "sheet": "hdSkyline",
+      "x": 4,
+      "y": 180,
+      "w": 242,
+      "h": 428,
+      "anchorX": 121,
+      "anchorY": 428
+    },
+    "hd_flank_right": {
+      "id": "hd_flank_right",
+      "sheet": "hdSkyline",
+      "x": 250,
+      "y": 180,
+      "w": 240,
+      "h": 442,
+      "anchorX": 120,
+      "anchorY": 442
+    },
+    "hd_cafe_facade_open": {
+      "id": "hd_cafe_facade_open",
+      "sheet": "hdCafeArch",
+      "x": 4,
+      "y": 4,
+      "w": 376,
+      "h": 548,
+      "anchorX": 188,
+      "anchorY": 548
+    },
+    "hd_cafe_facade_quiet": {
+      "id": "hd_cafe_facade_quiet",
+      "sheet": "hdCafeArch",
+      "x": 384,
+      "y": 4,
+      "w": 376,
+      "h": 548,
+      "anchorX": 188,
+      "anchorY": 548
+    },
+    "hd_cafe_counter": {
+      "id": "hd_cafe_counter",
+      "sheet": "hdProps",
+      "x": 4,
+      "y": 4,
+      "w": 92,
+      "h": 82,
+      "anchorX": 46,
+      "anchorY": 80,
+      "footprint": {
+        "w": 84,
+        "h": 18,
+        "offsetX": -42,
+        "offsetY": -16
+      }
+    },
+    "hd_chalkboard_menu": {
+      "id": "hd_chalkboard_menu",
+      "sheet": "hdProps",
+      "x": 100,
+      "y": 4,
+      "w": 52,
+      "h": 70,
+      "anchorX": 26,
+      "anchorY": 68,
+      "footprint": {
+        "w": 36,
+        "h": 12,
+        "offsetX": -18,
+        "offsetY": -10
+      }
+    },
+    "hd_steel_table": {
+      "id": "hd_steel_table",
+      "sheet": "hdProps",
+      "x": 156,
+      "y": 4,
+      "w": 72,
+      "h": 66,
+      "anchorX": 36,
+      "anchorY": 62,
+      "footprint": {
+        "w": 54,
+        "h": 16,
+        "offsetX": -27,
+        "offsetY": -14
+      }
+    },
+    "hd_banhmi_cart_open": {
+      "id": "hd_banhmi_cart_open",
+      "sheet": "hdProps",
+      "x": 232,
+      "y": 4,
+      "w": 72,
+      "h": 106,
+      "anchorX": 36,
+      "anchorY": 104,
+      "footprint": {
+        "w": 58,
+        "h": 18,
+        "offsetX": -29,
+        "offsetY": -16
+      }
+    },
+    "hd_banhmi_cart_closed": {
+      "id": "hd_banhmi_cart_closed",
+      "sheet": "hdProps",
+      "x": 308,
+      "y": 4,
+      "w": 72,
+      "h": 106,
+      "anchorX": 36,
+      "anchorY": 104,
+      "footprint": {
+        "w": 58,
+        "h": 18,
+        "offsetX": -29,
+        "offsetY": -16
+      }
+    },
+    "hd_stool_red": {
+      "id": "hd_stool_red",
+      "sheet": "hdProps",
+      "x": 384,
+      "y": 4,
+      "w": 30,
+      "h": 32,
+      "anchorX": 15,
+      "anchorY": 30
+    },
+    "hd_stool_blue": {
+      "id": "hd_stool_blue",
+      "sheet": "hdProps",
+      "x": 418,
+      "y": 4,
+      "w": 30,
+      "h": 32,
+      "anchorX": 15,
+      "anchorY": 30
+    },
+    "hd_stool_stack": {
+      "id": "hd_stool_stack",
+      "sheet": "hdProps",
+      "x": 452,
+      "y": 4,
+      "w": 38,
+      "h": 58,
+      "anchorX": 19,
+      "anchorY": 56,
+      "footprint": {
+        "w": 30,
+        "h": 12,
+        "offsetX": -15,
+        "offsetY": -10
+      }
+    },
+    "hd_standing_fan": {
+      "id": "hd_standing_fan",
+      "sheet": "hdProps",
+      "x": 494,
+      "y": 4,
+      "w": 38,
+      "h": 64,
+      "anchorX": 19,
+      "anchorY": 62,
+      "animation": {
+        "frames": 2,
+        "frameDurationMs": 220,
+        "frameStrideX": 38,
+        "frameStrideY": 0
+      }
+    },
+    "hd_utility_pole": {
+      "id": "hd_utility_pole",
+      "sheet": "hdProps",
+      "x": 574,
+      "y": 4,
+      "w": 94,
+      "h": 256,
+      "anchorX": 43,
+      "anchorY": 254,
+      "footprint": {
+        "w": 22,
+        "h": 12,
+        "offsetX": -11,
+        "offsetY": -10
+      }
+    },
+    "hd_potted_plant": {
+      "id": "hd_potted_plant",
+      "sheet": "hdProps",
+      "x": 672,
+      "y": 4,
+      "w": 62,
+      "h": 70,
+      "anchorX": 31,
+      "anchorY": 68
+    },
+    "hd_parked_scooter": {
+      "id": "hd_parked_scooter",
+      "sheet": "hdProps",
+      "x": 738,
+      "y": 4,
+      "w": 94,
+      "h": 67,
+      "anchorX": 47,
+      "anchorY": 65,
+      "footprint": {
+        "w": 82,
+        "h": 16,
+        "offsetX": -41,
+        "offsetY": -14
+      }
+    },
+    "hd_parked_bicycle": {
+      "id": "hd_parked_bicycle",
+      "sheet": "hdProps",
+      "x": 836,
+      "y": 4,
+      "w": 98,
+      "h": 63,
+      "anchorX": 49,
+      "anchorY": 61,
+      "footprint": {
+        "w": 84,
+        "h": 14,
+        "offsetX": -42,
+        "offsetY": -12
+      }
+    },
+    "hd_sleeping_dog": {
+      "id": "hd_sleeping_dog",
+      "sheet": "hdProps",
+      "x": 4,
+      "y": 264,
+      "w": 56,
+      "h": 24,
+      "anchorX": 28,
+      "anchorY": 22,
+      "animation": {
+        "frames": 2,
+        "frameDurationMs": 1100,
+        "frameStrideX": 56,
+        "frameStrideY": 0
+      }
+    },
+    "hd_calico_cat": {
+      "id": "hd_calico_cat",
+      "sheet": "hdProps",
+      "x": 120,
+      "y": 264,
+      "w": 42,
+      "h": 40,
+      "anchorX": 21,
+      "anchorY": 38,
+      "animation": {
+        "frames": 2,
+        "frameDurationMs": 480,
+        "frameStrideX": 42,
+        "frameStrideY": 0
+      }
+    },
+    "hd_coffee_steam": {
+      "id": "hd_coffee_steam",
+      "sheet": "hdProps",
+      "x": 208,
+      "y": 264,
+      "w": 24,
+      "h": 40,
+      "anchorX": 12,
+      "anchorY": 38,
+      "animation": {
+        "frames": 4,
+        "frameDurationMs": 320,
+        "frameStrideX": 24,
+        "frameStrideY": 0
+      }
+    },
+    "hd_barista_pour": {
+      "id": "hd_barista_pour",
+      "sheet": "hdCharacters",
+      "x": 4,
+      "y": 4,
+      "w": 46,
+      "h": 94,
+      "anchorX": 23,
+      "anchorY": 92,
+      "animation": {
+        "frames": 2,
+        "frameDurationMs": 680,
+        "frameStrideX": 46,
+        "frameStrideY": 0
+      }
+    },
+    "hd_barista_wipe": {
+      "id": "hd_barista_wipe",
+      "sheet": "hdCharacters",
+      "x": 100,
+      "y": 4,
+      "w": 40,
+      "h": 94,
+      "anchorX": 20,
+      "anchorY": 92,
+      "animation": {
+        "frames": 2,
+        "frameDurationMs": 900,
+        "frameStrideX": 40,
+        "frameStrideY": 0
+      }
+    },
+    "hd_customer_student_sit": {
+      "id": "hd_customer_student_sit",
+      "sheet": "hdCharacters",
+      "x": 184,
+      "y": 4,
+      "w": 50,
+      "h": 84,
+      "anchorX": 25,
+      "anchorY": 82,
+      "animation": {
+        "frames": 2,
+        "frameDurationMs": 1200,
+        "frameStrideX": 50,
+        "frameStrideY": 0
+      }
+    },
+    "hd_customer_hoodie_sit": {
+      "id": "hd_customer_hoodie_sit",
+      "sheet": "hdCharacters",
+      "x": 288,
+      "y": 4,
+      "w": 54,
+      "h": 84,
+      "anchorX": 27,
+      "anchorY": 82,
+      "animation": {
+        "frames": 2,
+        "frameDurationMs": 1100,
+        "frameStrideX": 54,
+        "frameStrideY": 0
+      }
+    },
+    "hd_student_girl_idle": {
+      "id": "hd_student_girl_idle",
+      "sheet": "hdCharacters",
+      "x": 400,
+      "y": 4,
+      "w": 34,
+      "h": 96,
+      "anchorX": 17,
+      "anchorY": 94,
+      "animation": {
+        "frames": 2,
+        "frameDurationMs": 1300,
+        "frameStrideX": 34,
+        "frameStrideY": 0
+      }
+    },
+    "hd_student_boy_walk": {
+      "id": "hd_student_boy_walk",
+      "sheet": "hdCharacters",
+      "x": 472,
+      "y": 4,
+      "w": 44,
+      "h": 96,
+      "anchorX": 22,
+      "anchorY": 94,
+      "animation": {
+        "frames": 2,
+        "frameDurationMs": 240,
+        "frameStrideX": 44,
+        "frameStrideY": 0
+      }
+    },
+    "hd_pedestrian_walk": {
+      "id": "hd_pedestrian_walk",
+      "sheet": "hdCharacters",
+      "x": 564,
+      "y": 4,
+      "w": 44,
+      "h": 96,
+      "anchorX": 22,
+      "anchorY": 94,
+      "animation": {
+        "frames": 2,
+        "frameDurationMs": 280,
+        "frameStrideX": 44,
+        "frameStrideY": 0
+      }
+    },
+    "hd_rider_scooter": {
+      "id": "hd_rider_scooter",
+      "sheet": "hdCharacters",
+      "x": 656,
+      "y": 4,
+      "w": 96,
+      "h": 96,
+      "anchorX": 48,
+      "anchorY": 93,
+      "animation": {
+        "frames": 2,
+        "frameDurationMs": 180,
+        "frameStrideX": 96,
+        "frameStrideY": 0
+      }
+    },
+    "hd_rider_delivery": {
+      "id": "hd_rider_delivery",
+      "sheet": "hdCharacters",
+      "x": 4,
+      "y": 104,
+      "w": 96,
+      "h": 98,
+      "anchorX": 48,
+      "anchorY": 95,
+      "animation": {
+        "frames": 2,
+        "frameDurationMs": 180,
+        "frameStrideX": 96,
+        "frameStrideY": 0
+      }
+    },
+    "hd_sidewalk_tile": {
+      "id": "hd_sidewalk_tile",
+      "sheet": "hdGroundFg",
+      "x": 4,
+      "y": 4,
+      "w": 96,
+      "h": 96,
+      "anchorX": 0,
+      "anchorY": 0
+    },
+    "hd_curb_strip": {
+      "id": "hd_curb_strip",
+      "sheet": "hdGroundFg",
+      "x": 104,
+      "y": 4,
+      "w": 96,
+      "h": 22,
+      "anchorX": 0,
+      "anchorY": 0
+    },
+    "hd_drain_grate": {
+      "id": "hd_drain_grate",
+      "sheet": "hdGroundFg",
+      "x": 204,
+      "y": 4,
+      "w": 44,
+      "h": 18,
+      "anchorX": 22,
+      "anchorY": 9
+    },
+    "hd_road_tile": {
+      "id": "hd_road_tile",
+      "sheet": "hdGroundFg",
+      "x": 252,
+      "y": 4,
+      "w": 160,
+      "h": 128,
+      "anchorX": 0,
+      "anchorY": 0
+    },
+    "hd_fg_flowers": {
+      "id": "hd_fg_flowers",
+      "sheet": "hdGroundFg",
+      "x": 416,
+      "y": 4,
+      "w": 208,
+      "h": 116,
+      "anchorX": 104,
+      "anchorY": 116
+    },
+    "hd_fg_leaves": {
+      "id": "hd_fg_leaves",
+      "sheet": "hdGroundFg",
+      "x": 628,
+      "y": 4,
+      "w": 176,
+      "h": 138,
+      "anchorX": 88,
+      "anchorY": 138
+    },
+    "hd_fallen_leaf": {
+      "id": "hd_fallen_leaf",
+      "sheet": "hdGroundFg",
+      "x": 808,
+      "y": 4,
+      "w": 12,
+      "h": 8,
+      "anchorX": 6,
+      "anchorY": 4,
+      "animation": {
+        "frames": 2,
+        "frameDurationMs": 420,
+        "frameStrideX": 12,
+        "frameStrideY": 0
+      }
+    }
+  }
+}

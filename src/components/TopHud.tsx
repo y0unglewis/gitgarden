@@ -13,6 +13,7 @@ interface TopHudProps {
   lightingMode: LightingMode;
   timeState: LocalTimeSnapshot;
   isDemoData: boolean;
+  isHdPreview?: boolean;
   activeUsername: string | null;
   isStaleData: boolean;
   usernameInput: string;
@@ -39,6 +40,7 @@ export function TopHud({
   lightingMode,
   timeState,
   isDemoData,
+  isHdPreview = false,
   activeUsername,
   isStaleData,
   usernameInput,
@@ -91,6 +93,19 @@ export function TopHud({
               {SITE_CONFIG.vietnameseTagline}
             </p>
           </div>
+
+          {isHdPreview && (
+            <span
+              data-testid="hd-preview-badge"
+              className={`rounded-sm border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-[0.1em] ${
+                isDark
+                  ? "border-[#e68ab8]/60 bg-[#52243e]/70 text-[#ffd9ec]"
+                  : "border-[#9e3168]/50 bg-[#fce3ef]/95 text-[#6e1b46]"
+              }`}
+            >
+              HD Prototype
+            </span>
+          )}
 
           {isDemoData ? (
             <span

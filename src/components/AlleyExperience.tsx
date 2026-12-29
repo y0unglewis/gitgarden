@@ -26,6 +26,8 @@ import {
 import { buildAlleyScene } from "@/engine/alley-engine";
 import type { InteractiveSpot } from "@/engine/scene-types";
 import { SCENE_HEIGHT, SCENE_WIDTH } from "@/engine/tilemap";
+import { HD_WORLD_HEIGHT, HD_WORLD_WIDTH } from "@/hd/hd-registry";
+import { buildHdCafeScene } from "@/hd/hd-scene";
 import {
   clampCamera,
   createDefaultCamera,
@@ -35,6 +37,7 @@ import {
 } from "@/renderer/camera";
 import { AlleyViewport } from "./AlleyViewport";
 import { BottomHud } from "./BottomHud";
+import { HdAlleyViewport } from "./HdAlleyViewport";
 import { InfoPanel } from "./InfoPanel";
 import { NoticeboardPanel } from "./NoticeboardPanel";
 import { TopHud, type GitHubStatusBanner } from "./TopHud";
@@ -56,6 +59,8 @@ export function AlleyExperience() {
   const shareTimerRef = useRef<number | null>(null);
 
   const [fixtureId, setFixtureId] = useState<DemoFixtureId>(DEFAULT_FIXTURE_ID);
+  const [artMode, setArtMode] = useState<"legacy" | "hd">("legacy");
+  const artModeRef = useRef<"legacy" | "hd">("legacy");
   const [liveActivity, setLiveActivity] = useState<ActivityProfile | null>(null);
   const [usernameInput, setUsernameInput] = useState("");
   const [githubLoading, setGithubLoading] = useState(false);
@@ -84,9 +89,12 @@ export function AlleyExperience() {
     createDefaultCamera(1366, 768, SCENE_WIDTH, SCENE_HEIGHT),
   );
 
+  const worldW = artMode === "hd" ? HD_WORLD_WIDTH : SCENE_WIDTH;
+  const worldH = artMode === "hd" ? HD_WORLD_HEIGHT : SCENE_HEIGHT;
   const lightingMode = timeState.lightingPeriod;
   timeZonePrefRef.current = preferredTimeZone;
   liveActivityRef.current = liveActivity;
+  artModeRef.current = artMode;
 
   const updateUrlUser = useCallback((canonicalUsername: string | null, pushHistory: boolean) => {
     try {
@@ -271,6 +279,14 @@ export function AlleyExperience() {
   useEffect(() => {
     try {
       const preview = parsePreviewParams(window.location.search);
+      if (preview.artMode === "hd") {
+        artModeRef.current = "hd";
+        setArtMode("hd");
+        const rect = rootRef.current?.getBoundingClientRect();
+        const initW = rect && rect.width > 0 ? Math.round(rect.width) : viewport.width;
+        const initH = rect && rect.height > 0 ? Math.round(rect.height) : viewport.height;
+        setCamera(createDefaultCamera(initW, initH, HD_WORLD_WIDTH, HD_WORLD_HEIGHT));
+      }
       if (preview.freezeClock) {
         setFreezeClock(true);
       }
@@ -487,6 +503,16 @@ export function AlleyExperience() {
       }),
     [activity, lightingMode, timeState.isoDate],
   );
+  const hdScene = useMemo(
+    () =>
+      artMode === "hd"
+        ? buildHdCafeScene(activity, {
+            lightingMode,
+            calendarDate: timeState.isoDate,
+          })
+        : null,
+    [artMode, activity, lightingMode, timeState.isoDate],
+  );
 
   useEffect(() => {
     const onFsChange = () => {
@@ -534,22 +560,24 @@ export function AlleyExperience() {
 
   const handleViewportResize = useCallback((width: number, height: number) => {
     setViewport({ width, height });
+    const wW = artModeRef.current === "hd" ? HD_WORLD_WIDTH : SCENE_WIDTH;
+    const wH = artModeRef.current === "hd" ? HD_WORLD_HEIGHT : SCENE_HEIGHT;
     setCamera((prev) => {
       if (!hasInitializedCamera.current) {
         hasInitializedCamera.current = true;
         const focusKey = pendingFocusRef.current;
-        if (focusKey && Object.prototype.hasOwnProperty.call(FOCUS_PRESETS, focusKey)) {
+        if (focusKey && artModeRef.current === "legacy" && Object.prototype.hasOwnProperty.call(FOCUS_PRESETS, focusKey)) {
           return clampCamera(
             { ...FOCUS_PRESETS[focusKey], isFitMode: false },
             width,
             height,
-            SCENE_WIDTH,
-            SCENE_HEIGHT,
+            wW,
+            wH,
           );
         }
-        return createDefaultCamera(width, height, SCENE_WIDTH, SCENE_HEIGHT);
+        return createDefaultCamera(width, height, wW, wH);
       }
-      return clampCamera(prev, width, height, SCENE_WIDTH, SCENE_HEIGHT);
+      return clampCamera(prev, width, height, wW, wH);
     });
   }, []);
 
@@ -578,23 +606,23 @@ export function AlleyExperience() {
 
   const handleZoomIn = useCallback(() => {
     setCamera((prev) =>
-      stepZoomCamera(prev, "in", viewport.width, viewport.height, SCENE_WIDTH, SCENE_HEIGHT),
+      stepZoomCamera(prev, "in", viewport.width, viewport.height, worldW, worldH),
     );
-  }, [viewport]);
+  }, [viewport, worldW, worldH]);
 
   const handleZoomOut = useCallback(() => {
     setCamera((prev) =>
-      stepZoomCamera(prev, "out", viewport.width, viewport.height, SCENE_WIDTH, SCENE_HEIGHT),
+      stepZoomCamera(prev, "out", viewport.width, viewport.height, worldW, worldH),
     );
-  }, [viewport]);
+  }, [viewport, worldW, worldH]);
 
   const handleFit = useCallback(() => {
-    setCamera(createFitCamera(viewport.width, viewport.height, SCENE_WIDTH, SCENE_HEIGHT));
-  }, [viewport]);
+    setCamera(createFitCamera(viewport.width, viewport.height, worldW, worldH));
+  }, [viewport, worldW, worldH]);
 
   const handleReset = useCallback(() => {
-    setCamera(createDefaultCamera(viewport.width, viewport.height, SCENE_WIDTH, SCENE_HEIGHT));
-  }, [viewport]);
+    setCamera(createDefaultCamera(viewport.width, viewport.height, worldW, worldH));
+  }, [viewport, worldW, worldH]);
 
   const handleSelectInteractiveSpot = useCallback((spotId: InteractiveSpot["id"]) => {
     if (spotId === "noticeboard") {
@@ -615,20 +643,34 @@ export function AlleyExperience() {
       data-timezone={timeState.timeZone}
       data-local-date={timeState.isoDate}
       data-lighting={lightingMode}
-      data-scene-seed={String(scene.seed)}
+      data-art-mode={artMode}
+      data-scene-seed={String(hdScene ? hdScene.seed : scene.seed)}
       className="relative h-[100dvh] w-screen overflow-hidden"
     >
-      <AlleyViewport
-        scene={scene}
-        fixtureId={liveActivity ? `github:${liveActivity.username}` : fixtureId}
-        camera={camera}
-        viewportW={viewport.width}
-        viewportH={viewport.height}
-        freezeClock={freezeClock}
-        onViewportResize={handleViewportResize}
-        onCameraChange={setCamera}
-        onSelectInteractiveSpot={handleSelectInteractiveSpot}
-      />
+      {hdScene ? (
+        <HdAlleyViewport
+          scene={hdScene}
+          fixtureId={liveActivity ? `github:${liveActivity.username}` : fixtureId}
+          camera={camera}
+          viewportW={viewport.width}
+          viewportH={viewport.height}
+          freezeClock={freezeClock}
+          onViewportResize={handleViewportResize}
+          onCameraChange={setCamera}
+        />
+      ) : (
+        <AlleyViewport
+          scene={scene}
+          fixtureId={liveActivity ? `github:${liveActivity.username}` : fixtureId}
+          camera={camera}
+          viewportW={viewport.width}
+          viewportH={viewport.height}
+          freezeClock={freezeClock}
+          onViewportResize={handleViewportResize}
+          onCameraChange={setCamera}
+          onSelectInteractiveSpot={handleSelectInteractiveSpot}
+        />
+      )}
 
       {focusMode ? (
         <button
@@ -647,6 +689,7 @@ export function AlleyExperience() {
             lightingMode={lightingMode}
             timeState={timeState}
             isDemoData={!liveActivity}
+            isHdPreview={artMode === "hd"}
             activeUsername={liveActivity?.username ?? null}
             isStaleData={Boolean(liveActivity?.stale)}
             usernameInput={usernameInput}

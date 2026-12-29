@@ -1,6 +1,6 @@
-# GitHem Phase 2.1B.1 - Hướng dẫn định hướng mỹ thuật HD (`?art=hd`)
+# GitHem Phase 2.1C - Hướng dẫn định hướng mỹ thuật HD (mặc định tại `/`)
 
-Tài liệu này mô tả chuẩn mỹ thuật pixel art HD phong cách anime cho khu phố Việt Nam mở rộng **GitHem HD** (`?art=hd`). Bản mặc định `960x540` (`/`) và mọi chức năng GitHub Phase 2.0 vẫn được giữ nguyên ổn định cho đến khi chủ sở hữu phê duyệt chuyển đổi.
+Tài liệu này mô tả chuẩn mỹ thuật pixel art HD phong cách anime cho khu phố Việt Nam mở rộng **GitHem HD** (mặc định tại `/`, tương thích ngược `/?art=hd`). Bản cổ điển `960x540` vẫn được giữ nguyên ổn định tại `/?art=legacy` cùng toàn bộ 8 baseline `phase14-*.png`.
 
 ## 1. Độ phân giải, phối cảnh và hệ tọa độ
 
@@ -39,7 +39,7 @@ Tài liệu này mô tả chuẩn mỹ thuật pixel art HD phong cách anime ch
 
 ## 3. Cư dân cố định (`src/hd/hd-residents.ts`) & ổn định lịch trình
 
-- **Chủ quán nữ Cà Phê Hẻm (`resident_cafe_owner`):** Tóc nâu đen qua vai, áo sọc ngang kem-navy, quần short ngang gối, giày sneaker trắng. Hiện diện trong `06:00-22:59` độc lập với contribution.
+- **Chủ quán nữ Cà Phê Hẻm (`resident_cafe_owner`):** Tóc nâu đen qua vai, áo sọc ngang kem-navy, quần short ngang gối, giày sneaker trắng. Hiện diện trong `06:00-22:59` độc lập với contribution. Ở trạng thái quán đóng cửa (`quiet`), cô dùng tư thế nghỉ tự nhiên `hd_owner_idle` (tay thả lỏng không cầm khay, ghép chính xác từ phần thân trên của `owner_walk_raw` và chân đứng của `owner_serve_raw`).
 - **Cô gái trạm xe buýt (`resident_bus_stop_girl`):** Nhân vật hư cấu trung tính (ngồi đúng giữa ghế gỗ tại `benchSeatX = 2436, benchSeatY = 572`, chân chạm vỉa hè `598`).
   - Phân biệt rõ 4 lý do chuyển thời gian (`HdTimeTransitionReason`): `initial_load`, `hourly_tick`, `timezone_change`, `visibility_resume`.
   - **Không bao giờ** xóa `departedForDate` khi lùi giờ trên cùng ngày và cùng múi giờ -> chống phát lại cảnh lên xe trùng lặp.
@@ -54,10 +54,12 @@ Tài liệu này mô tả chuẩn mỹ thuật pixel art HD phong cách anime ch
    - Phase 2.1B: `saigon_buildings_plate_01_1798556383833.jpg`, `vietnam_street_assets_plate_01_1798556377750.jpg`, `vn_cafe_bus_sprites_sheet_1798556379284.jpg`, `vietnamese_walking_sprites_sheet_1798556375361.jpg`, `vietnamese_street_vignettes_sheet_1798556375975.jpg`
    - Phase 2.1B.1: `saigon_bus_shelter_and_bus_plate_1798560343417.jpg`
 2. Đặt `GITHEM_HD_PLATES_DIR` trỏ đến thư mục chứa 10 tệp trên.
-3. Chạy `py scripts/hd-pixel-art/pack_hd_sheets.py` để xuất **8 sheet PNG** vào `public/assets/hd-v1/` (tổng `2,519,886 bytes` / ~`2,460.8 KB`) và cập nhật `scripts/hd-pixel-art/hd-manifest.json`.
+3. Chạy `py scripts/hd-pixel-art/pack_hd_sheets.py` để xuất **8 sheet 8-bit indexed palette PNG không mất dữ liệu** vào `public/assets/hd-v1/` (tổng `908,498 bytes` / ~`887.2 KB`, giảm `64.0%` so với bản RGBA `2,461.6 KB`, kiểm chứng bit-exact `100%` RGBA) và cập nhật `scripts/hd-pixel-art/hd-manifest.json`.
+   *(Ghi chú: Tải ưu tiên café trước qua `LOAD_PRIORITY_ORDER` + `img.decode()` trong `src/hd/hd-loader.ts`; cold-load thực tế chỉ `8` request / `889.5 KB`, `0` request chéo sang `alley-v1`.)*
 
 ## 5. Ánh sáng 4 khung giờ, culling & điều hướng
 
 - Static base, dây điện, `lightMapCanvas` và `gradeCanvas` (`2688x810`) được cache offscreen và cắt vẽ theo lát `visibleRange` đang nhìn thấy.
 - `gradeCanvas` giữ vùng trời trên (`y = 0..220`) ở mức trắng trung tính `#ffffff` để khớp hoàn toàn phần trời mở rộng, sau đó chuyển màu có hướng riêng cho Dawn, Day, Dusk và Night (kèm bóng đổ có hướng 2 lớp và đèn pha xe máy/xe buýt `hd_headlight_cone` trộn `screen` lúc Dusk/Night).
-- Nút **Spots** (chỉ hiện ở `?art=hd`) hỗ trợ nhảy nhanh 8 điểm nhấn và deep-link `?art=hd&focus=komorebi|grocery|residence17|cafe|repair|hem18|hcmute|busstop`.
+- Nút **Spots** (chế độ HD mặc định, đóng được bằng `Escape`) hỗ trợ nhảy nhanh 8 điểm nhấn và deep-link `/?focus=komorebi|grocery|residence17|cafe|repair|hem18|hcmute|busstop`.
+- Bộ 8 baseline hồi quy hình ảnh HD đã được commit tại `tests/e2e/hd-preview.spec.ts-snapshots/` (`hd-dawn.png`, `hd-day.png`, `hd-dusk.png`, `hd-night.png`, `hd-cafe-quiet.png`, `hd-cafe-busy.png`, `hd-hcmute-busstop.png`, `hd-mobile-cafe.png`, ngưỡng `maxDiffPixelRatio: 0.002`).

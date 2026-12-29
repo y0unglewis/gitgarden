@@ -92,7 +92,7 @@ export function TopHud({
             <h1 className="font-serif text-lg font-semibold tracking-tight sm:text-xl">
               Git<span className={isDark ? "text-[#e8b863]" : "text-[#b4462c]"}>Hem</span>
             </h1>
-            <p className={`hidden font-serif text-[11px] italic md:block ${isDark ? "text-[#b7afa1]" : "text-[#6a5545]"}`}>
+            <p className={`hidden font-serif text-[11px] italic lg:block ${isDark ? "text-[#b7afa1]" : "text-[#6a5545]"}`}>
               {SITE_CONFIG.vietnameseTagline}
             </p>
           </div>
@@ -176,12 +176,12 @@ export function TopHud({
               onChange={(e) => onUsernameInputChange(e.target.value)}
               data-testid="github-username-input"
               aria-label="GitHub username"
-              placeholder="Enter GitHub username"
+              placeholder="GitHub username"
               maxLength={39}
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
-              className={`min-h-[34px] sm:min-h-[26px] w-[132px] sm:w-[156px] rounded-sm border px-2 py-0.5 font-mono text-[11px] focus:outline-none focus:ring-1 ${
+              className={`min-h-[34px] sm:min-h-[26px] w-[128px] sm:w-[144px] lg:w-[162px] rounded-sm border px-2 py-0.5 font-mono text-[11px] focus:outline-none focus:ring-1 ${
                 isDark
                   ? "border-[#3c4a66] bg-[#141a28]/90 text-[#ece4d5] placeholder:text-[#8490a8] focus:ring-[#e8b863]"
                   : "border-[#c4ab8a] bg-[#fffaf0]/95 text-[#241b15] placeholder:text-[#8a7562] focus:ring-[#b4462c]"
@@ -271,7 +271,7 @@ export function TopHud({
       </div>
 
       {/* Top Right: Read-Only Local Hour Badge + Board, Focus, Fullscreen, and Info Controls */}
-      <div className="pointer-events-auto flex flex-col items-end gap-1.5">
+      <div className="pointer-events-auto ml-auto flex flex-col items-end gap-1.5">
         <div className={`flex flex-wrap items-center gap-1 rounded-sm border p-1 ${surface}`}>
           <span
             data-testid="local-time-badge"

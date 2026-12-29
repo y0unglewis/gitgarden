@@ -3,9 +3,13 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 const SAVE_PREVIEWS = process.env.GITHEM_SAVE_HD_PREVIEWS === "1";
+const SAVE_RC_REVIEWS = process.env.GITHEM_SAVE_RC_REVIEWS === "1";
 const PREVIEW_DIR =
   process.env.GITHEM_HD_PREVIEW_DIR ||
   path.resolve(process.cwd(), "test-results/hd-neighborhood-previews");
+const RC_DIR =
+  process.env.GITHEM_RC_DIR ||
+  path.resolve(process.cwd(), "test-results/rc-review-screenshots");
 
 async function waitForHdReady(page: Page): Promise<void> {
   const canvas = page.getByTestId("alley-canvas");
@@ -433,5 +437,373 @@ test.describe("GitHem Phase 2.1B.1 - Expanded HD Vietnamese Neighborhood (?art=h
       await page.clock.runFor(45);
     }
     await save("12-bus-departing-18h.png");
+  });
+
+  test("visual regression (canvas-only, time-pinned): 8 committed HD neighborhood baselines", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1366, height: 768 });
+
+    // Dawn / Day / Dusk / Night Fit panoramas
+    for (const [snap, time] of [
+      ["hd-dawn.png", "2026-05-10T05:30:00Z"],
+      ["hd-day.png", "2026-05-10T12:00:00Z"],
+      ["hd-dusk.png", "2026-05-10T17:30:00Z"],
+      ["hd-night.png", "2026-05-10T21:00:00Z"],
+    ] as const) {
+      await page.goto(`/?freezeClock=1&tz=UTC&fixture=high-activity&time=${time}`);
+      await waitForHdReady(page);
+      await page.getByTestId("camera-fit").click();
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      expect(await captureCanvasBuffer(page)).toMatchSnapshot(snap);
+    }
+
+    // Quiet cafe (resting owner pose)
+    await page.goto("/?freezeClock=1&tz=UTC&fixture=no-activity&focus=cafe&time=2026-05-10T12:00:00Z");
+    await waitForHdReady(page);
+    expect(await captureCanvasBuffer(page)).toMatchSnapshot("hd-cafe-quiet.png");
+
+    // Busy Dusk cafe
+    await page.goto("/?freezeClock=1&tz=UTC&fixture=high-activity&focus=cafe&time=2026-05-10T17:30:00Z");
+    await waitForHdReady(page);
+    expect(await captureCanvasBuffer(page)).toMatchSnapshot("hd-cafe-busy.png");
+
+    // HCMUTE gate + bus shelter with waiting girl
+    await page.goto("/?freezeClock=1&tz=UTC&fixture=high-activity&focus=busstop&time=2026-05-10T17:30:00Z");
+    await waitForHdReady(page);
+    expect(await captureCanvasBuffer(page)).toMatchSnapshot("hd-hcmute-busstop.png");
+
+    // Mobile cafe portrait (375x812)
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto("/?freezeClock=1&tz=UTC&fixture=high-activity&time=2026-05-10T17:30:00Z");
+    await waitForHdReady(page);
+    expect(await captureCanvasBuffer(page)).toMatchSnapshot("hd-mobile-cafe.png");
+  });
+
+  test("isolates renderer asset downloads with zero cross-renderer requests", async ({ page }) => {
+    const hdRequests: string[] = [];
+    page.on("request", (req) => {
+      const url = req.url();
+      if (url.includes("/assets/") && url.endsWith(".png")) {
+        hdRequests.push(url);
+      }
+    });
+    await page.goto("/?freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
+    await waitForHdReady(page);
+    expect(hdRequests.some((u) => u.includes("/assets/hd-v1/"))).toBe(true);
+    expect(hdRequests.filter((u) => u.includes("/assets/alley-v1/"))).toEqual([]);
+
+    const legacyRequests: string[] = [];
+    page.removeAllListeners("request");
+    page.on("request", (req) => {
+      const url = req.url();
+      if (url.includes("/assets/") && url.endsWith(".png")) {
+        legacyRequests.push(url);
+      }
+    });
+    await page.goto("/?art=legacy&freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
+    await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-ready", "true", { timeout: 15_000 });
+    expect(legacyRequests.some((u) => u.includes("/assets/alley-v1/"))).toBe(true);
+    expect(legacyRequests.filter((u) => u.includes("/assets/hd-v1/"))).toEqual([]);
+  });
+
+  test("reports explicit HD asset error state on failed PNG request and recovers via Retry", async ({
+    page,
+  }) => {
+    let failNext = true;
+    await page.route("**/hd-props-sheet.png*", async (route) => {
+      if (failNext) {
+        await route.abort();
+      } else {
+        await route.continue();
+      }
+    });
+
+    await page.goto("/?freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
+    const canvas = page.getByTestId("alley-canvas");
+    await expect(canvas).toHaveAttribute("data-asset-state", "error", { timeout: 10_000 });
+    await expect(canvas).toHaveAttribute("data-ready", "false");
+    await expect(page.getByTestId("asset-error-banner")).toBeVisible();
+
+    failNext = false;
+    await page.getByTestId("asset-retry-btn").click();
+    await expect(canvas).toHaveAttribute("data-asset-state", "ready", { timeout: 10_000 });
+    await expect(canvas).toHaveAttribute("data-ready", "true");
+    await expect(page.getByTestId("asset-error-banner")).toBeHidden();
+  });
+
+  test("keeps daily scene seed stable across same-date hours and regenerates across local midnight", async ({
+    page,
+  }) => {
+    await page.clock.install({ time: new Date("2026-05-10T16:59:55Z") });
+    await page.goto("/?fixture=medium-activity&tz=UTC");
+    await waitForHdReady(page);
+    const root = page.getByTestId("alley-experience");
+    const seedDay = await root.getAttribute("data-scene-seed");
+    expect(seedDay).toBeTruthy();
+
+    await page.clock.fastForward(6000);
+    await expect(root).toHaveAttribute("data-lighting", "dusk");
+    expect(await root.getAttribute("data-scene-seed")).toBe(seedDay);
+
+    await page.clock.setSystemTime(new Date("2026-05-10T23:59:50Z"));
+    await page.goto("/?fixture=medium-activity&tz=UTC");
+    await waitForHdReady(page);
+    await expect(root).toHaveAttribute("data-local-date", "2026-05-10");
+    const seedBeforeMidnight = await root.getAttribute("data-scene-seed");
+
+    await page.clock.fastForward(15_000);
+    await expect(root).toHaveAttribute("data-local-date", "2026-05-11");
+    await expect(page.getByTestId("local-time-badge")).toHaveText("00h · Night");
+    expect(await root.getAttribute("data-scene-seed")).not.toBe(seedBeforeMidnight);
+  });
+
+  test("maintains responsive zero overflow across desktop/tablet/mobile orientations, Escape closes Spots, and creator credit preserves camera", async ({
+    page,
+  }) => {
+    const viewports: Array<[number, number]> = [
+      [1366, 768],
+      [1024, 768],
+      [768, 1024],
+      [375, 812],
+      [812, 375],
+    ];
+    for (const [width, height] of viewports) {
+      await page.setViewportSize({ width, height });
+      await page.goto("/?freezeClock=1&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC");
+      await waitForHdReady(page);
+      const overflow = await page.evaluate(() => ({
+        scrollW: document.documentElement.scrollWidth,
+        innerW: window.innerWidth,
+        scrollH: document.documentElement.scrollHeight,
+        innerH: window.innerHeight,
+      }));
+      expect(overflow.scrollW, `${width}x${height} horiz`).toBeLessThanOrEqual(overflow.innerW);
+      expect(overflow.scrollH, `${width}x${height} vert`).toBeLessThanOrEqual(overflow.innerH);
+    }
+
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto("/?freezeClock=1&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC");
+    await waitForHdReady(page);
+    await expect(page.getByTestId("creator-credit-link")).toHaveAttribute("href", "https://github.com/y0unglewis");
+
+    await page.getByTestId("hd-spots-toggle").click();
+    await expect(page.getByTestId("hd-spots-panel")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("hd-spots-panel")).toBeHidden();
+
+    // Toggling creator credit persists without resetting camera zoom/center
+    await page.getByTestId("camera-zoom-in").click();
+    const zoomBefore = await page.getByTestId("alley-canvas").getAttribute("data-zoom");
+    const centerBefore = await page.getByTestId("alley-canvas").getAttribute("data-center-x");
+    await page.getByTestId("info-panel-btn").click();
+    await page.getByTestId("toggle-creator-credit").uncheck();
+    await expect(page.getByTestId("creator-credit")).toBeHidden();
+    expect(await page.getByTestId("alley-canvas").getAttribute("data-zoom")).toBe(zoomBefore);
+    expect(await page.getByTestId("alley-canvas").getAttribute("data-center-x")).toBe(centerBefore);
+    await page.reload();
+    await waitForHdReady(page);
+    await expect(page.getByTestId("creator-credit")).toBeHidden();
+  });
+
+  test("recovers from transient GitHub API error using inline Retry button", async ({ page }) => {
+    let attempts = 0;
+    await page.route("**/api/github/contributions?username=retry-dev*", async (route) => {
+      attempts += 1;
+      if (attempts === 1) {
+        await route.fulfill({
+          status: 502,
+          contentType: "application/json",
+          body: JSON.stringify({
+            status: "upstream_error",
+            error: "GitHub is temporarily unreachable. Please retry.",
+            timestamp: "2026-05-10T12:00:00.000Z",
+          }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          status: "ok",
+          profile: {
+            username: "retry-dev",
+            displayName: "Retry Dev",
+            avatarUrl: null,
+            totalContributions: 120,
+            recentContributionCount: 18,
+            currentStreakDays: 6,
+            longestStreakDays: 14,
+            recentDailyContributions: Array.from({ length: 14 }, (_, i) => ({
+              date: `2026-05-${String(i + 1).padStart(2, "0")}`,
+              count: i % 2 === 0 ? 1 : 2,
+            })),
+            periodStart: "2025-05-10",
+            periodEnd: "2026-05-10",
+            isEmptyHistory: false,
+            fetchedAt: "2026-05-10T12:00:00.000Z",
+            stale: false,
+            source: "github-graphql",
+          },
+          cache: {
+            hit: false,
+            stale: false,
+            fetchedAt: "2026-05-10T12:00:00.000Z",
+            maxAgeSeconds: 1800,
+          },
+        }),
+      });
+    });
+
+    await page.goto("/?freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
+    await waitForHdReady(page);
+
+    const input = page.getByTestId("github-username-input");
+    await input.fill("retry-dev");
+    await input.press("Enter");
+    await expect(page.getByTestId("github-status-banner")).toContainText("temporarily unreachable");
+    await expect(page.getByTestId("github-retry-btn")).toBeVisible();
+    await expect(page.getByTestId("alley-experience")).toHaveAttribute("data-mode", "demo");
+
+    await page.getByTestId("github-retry-btn").click();
+    await expect(page.getByTestId("alley-experience")).toHaveAttribute("data-mode", "live");
+    await expect(page.getByTestId("alley-experience")).toHaveAttribute("data-active-user", "retry-dev");
+    await expect(page.getByTestId("live-user-badge")).toContainText("@retry-dev");
+    expect(attempts).toBe(2);
+  });
+
+  test("exports full-browser-page Phase 2.1C RC review suite when GITHEM_SAVE_RC_REVIEWS=1", async ({
+    page,
+  }) => {
+    test.skip(!SAVE_RC_REVIEWS, "Runs only when GITHEM_SAVE_RC_REVIEWS=1");
+    fs.mkdirSync(RC_DIR, { recursive: true });
+    const shot = async (name: string) => {
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      await page.screenshot({ path: path.join(RC_DIR, name), fullPage: false });
+    };
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1366, height: 768 });
+
+    // 01: Default HD landing experience (Demo Data + HUD + Creator Credit)
+    await page.goto("/?freezeClock=1&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC");
+    await waitForHdReady(page);
+    await shot("01-rc-landing-default-hd.png");
+
+    // 02: Username entry state
+    const input = page.getByTestId("github-username-input");
+    await input.focus();
+    await input.fill("y0unglewis");
+    await shot("02-rc-username-entry.png");
+
+    // 03: Successful mocked live GitHub user lookup (@high-dev + open summary)
+    await input.fill("high-dev");
+    await input.press("Enter");
+    await expect(page.getByTestId("alley-experience")).toHaveAttribute("data-active-user", "high-dev");
+    await waitForHdReady(page);
+    await page.getByTestId("toggle-summary-btn").click();
+    await expect(page.getByTestId("activity-summary")).toBeVisible();
+    await shot("03-rc-live-user-high-dev.png");
+
+    // 04: Quiet cafe (resting tray-free owner pose)
+    await page.goto("/?freezeClock=1&fixture=no-activity&focus=cafe&time=2026-05-10T12:00:00Z&tz=UTC");
+    await waitForHdReady(page);
+    await shot("04-rc-quiet-cafe-resting-owner.png");
+
+    // 05: Busy dusk cafe
+    await page.goto("/?freezeClock=1&fixture=high-activity&focus=cafe&time=2026-05-10T17:30:00Z&tz=UTC");
+    await waitForHdReady(page);
+    await shot("05-rc-busy-cafe-dusk.png");
+
+    // 06-09: Four lighting periods (Fit view)
+    for (const [name, time] of [
+      ["06-rc-lighting-dawn.png", "2026-05-10T05:30:00Z"],
+      ["07-rc-lighting-day.png", "2026-05-10T12:00:00Z"],
+      ["08-rc-lighting-dusk.png", "2026-05-10T17:30:00Z"],
+      ["09-rc-lighting-night.png", "2026-05-10T21:00:00Z"],
+    ] as const) {
+      await page.goto(`/?freezeClock=1&tz=UTC&fixture=high-activity&time=${time}`);
+      await waitForHdReady(page);
+      await page.getByTestId("camera-fit").click();
+      await shot(name);
+    }
+
+    // 10-12: Mobile portrait, mobile landscape, tablet
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto("/?freezeClock=1&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC");
+    await waitForHdReady(page);
+    await shot("10-rc-mobile-portrait.png");
+
+    await page.setViewportSize({ width: 812, height: 375 });
+    await page.goto("/?freezeClock=1&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC");
+    await waitForHdReady(page);
+    await shot("11-rc-mobile-landscape.png");
+
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await page.goto("/?freezeClock=1&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC");
+    await waitForHdReady(page);
+    await shot("12-rc-tablet-768x1024.png");
+
+    // 13-14: Loading & Error+Retry states
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto("/?freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
+    await waitForHdReady(page);
+    let releaseSlow!: () => void;
+    await page.route("**/api/github/contributions?username=slow-rc*", async (route) => {
+      await new Promise<void>((resolve) => {
+        releaseSlow = resolve;
+      });
+      await route.fulfill({
+        status: 502,
+        contentType: "application/json",
+        body: JSON.stringify({
+          status: "upstream_error",
+          error: "GitHub is temporarily unreachable. Please retry.",
+          timestamp: "2026-05-10T12:00:00.000Z",
+        }),
+      });
+    });
+    const rcInput = page.getByTestId("github-username-input");
+    await rcInput.fill("slow-rc");
+    await rcInput.press("Enter");
+    await expect(page.getByTestId("github-status-banner")).toContainText("Loading @slow-rc");
+    await shot("13-rc-loading-state.png");
+    releaseSlow();
+    await expect(page.getByTestId("github-retry-btn")).toBeVisible();
+    await shot("14-rc-error-retry-state.png");
+
+    // 15: Legacy 960x540 fallback
+    await page.goto("/?art=legacy&freezeClock=1&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC");
+    await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-ready", "true", { timeout: 15_000 });
+    await expect(page.getByTestId("legacy-mode-badge")).toBeVisible();
+    await shot("15-rc-legacy-fallback.png");
+
+    // 16: Creator attribution + Info panel + HCMUTE disclaimer
+    await page.goto("/?freezeClock=1&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC");
+    await waitForHdReady(page);
+    await page.getByTestId("info-panel-btn").click();
+    await expect(page.getByTestId("info-panel")).toBeVisible();
+    await shot("16-rc-creator-attribution-info.png");
+
+    // 17: Live 18:00 bus boarding full page
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.clock.install({ time: new Date("2026-05-10T17:59:55Z") });
+    await page.goto("/?fixture=high-activity&focus=busstop&tz=UTC");
+    await waitForHdReady(page);
+    const canvas = page.getByTestId("alley-canvas");
+    await page.clock.fastForward(5800);
+    await expect(canvas).toHaveAttribute("data-bus-phase", "bus_arriving");
+    for (let i = 0; i < 160; i++) {
+      await page.clock.runFor(45);
+      const phase = await canvas.getAttribute("data-bus-phase");
+      const girl = await canvas.getAttribute("data-bus-girl-state");
+      if (phase === "boarding" && girl === "boarding") break;
+    }
+    for (let i = 0; i < 12; i++) {
+      await page.clock.runFor(45);
+    }
+    await shot("17-rc-bus-boarding-18h.png");
   });
 });

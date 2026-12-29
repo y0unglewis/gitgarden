@@ -40,7 +40,8 @@ GitHem không phải công cụ chấm điểm năng suất hay trò chơi cày 
 - **Điểm cuối API cùng origin:** `GET /api/github/contributions?username=<login>`
   - Giữ nguyên cấu hình static export của Next.js (`output: "export"`).
   - Xác thực username theo quy tắc GitHub (1-39 ký tự chữ/số/gạch ngang đơn, không ở đầu/cuối), chuẩn hóa chữ thường cho cache key.
-  - Gọi cố định `https://api.github.com/graphql` với timeout `8s`, chỉ yêu cầu: `login`, `name`, `avatarUrl`, `contributionCalendar` (tổng đóng góp và các ngày trong năm qua), `rateLimit`.
+  - Gọi cố định `https://api.github.com/graphql` với **timeout dùng chung `8s` cho cả `fetch` lẫn đọc body JSON (`response.json()`)** (tự hủy stream chưa tiêu thụ khi quá hạn hoặc lỗi non-2xx), chỉ yêu cầu: `login`, `name`, `avatarUrl`, `contributionCalendar` (tổng đóng góp và các ngày trong năm qua), `rateLimit`.
+  - Checklist kiểm thử API trực tiếp trên preview Cloudflare Pages được ủy quyền: [docs/cloudflare-preview-smoke-test.md](docs/cloudflare-preview-smoke-test.md).
   - Trạng thái phản hồi phân biệt rõ: `ok` (bao gồm cả lịch trống `isEmptyHistory: true`), `invalid_username` (400), `not_found` (404), `rate_limited` (429), `upstream_error` (502/504), `config_unavailable` (503). Không bao giờ biến dữ liệu lỗi thành `0` đóng góp, và không lộ token hay lỗi thô từ upstream.
 - **Biến môi trường phía server (không bao giờ đưa xuống client):**
   - `GITHUB_TOKEN`: Personal Access Token quyền tối thiểu phía server (GitHub GraphQL API bắt buộc xác thực ngay cả với dữ liệu công khai).

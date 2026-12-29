@@ -1,8 +1,17 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { chromium } from "@playwright/test";
 
 const URL_BASE = process.env.GITHEM_BENCH_URL || "http://127.0.0.1:3000";
+const RUNS_RAW = Number.parseInt(process.env.GITHEM_BENCH_RUNS || "2", 10);
+const DEFAULT_RUNS = Number.isFinite(RUNS_RAW) && RUNS_RAW > 0 ? RUNS_RAW : 2;
+const FILTER_LABELS = process.env.GITHEM_BENCH_FILTER
+  ? process.env.GITHEM_BENCH_FILTER.split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+  : null;
+const RUN_COLD_LOAD = FILTER_LABELS === null || process.env.GITHEM_BENCH_COLD === "1";
 const WARMUP_MS = 1000;
 const MEASURE_MS = 3000;
 
@@ -20,6 +29,14 @@ function percentile(values, p) {
   const sorted = [...values].sort((a, b) => a - b);
   const idx = Math.min(sorted.length - 1, Math.floor(sorted.length * p));
   return sorted[idx];
+}
+
+function median(values) {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) return sorted[mid];
+  return (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
 function round2(n) {
@@ -146,6 +163,7 @@ async function benchModeRepeated(browser, label, query, viewport, dpr = 1, runs 
   }
   const avg = (key) =>
     round2(passes.reduce((sum, p) => sum + (p[key] ?? 0), 0) / passes.length);
+  const med = (key) => round2(median(passes.map((p) => p[key] ?? 0)));
   return {
     label,
     world: passes[0].world,
@@ -155,14 +173,26 @@ async function benchModeRepeated(browser, label, query, viewport, dpr = 1, runs 
     rafIntervalP50Ms: avg("rafIntervalP50Ms"),
     rafIntervalP95Ms: avg("rafIntervalP95Ms"),
     actualRenderFps: round1(avg("actualRenderFps")),
+    actualRenderFpsMedian: round1(med("actualRenderFps")),
     renderIntervalP50Ms: avg("renderIntervalP50Ms"),
     renderIntervalP95Ms: avg("renderIntervalP95Ms"),
+    renderIntervalP95MsMedian: med("renderIntervalP95Ms"),
     renderExecMeanMs: avg("renderExecMeanMs"),
     renderExecP50Ms: avg("renderExecP50Ms"),
     renderExecP95Ms: avg("renderExecP95Ms"),
+    renderExecP95MsMedian: med("renderExecP95Ms"),
     skippedRafFrames: round1(avg("skippedRafFrames")),
+    skippedRafFramesMedian: round1(med("skippedRafFrames")),
     droppedFramesOver40ms: round1(avg("droppedFramesOver40ms")),
+    droppedFramesOver40msMedian: round1(med("droppedFramesOver40ms")),
     usedHeapMB: passes[0].usedHeapMB !== null ? round1(avg("usedHeapMB")) : null,
+    passes: passes.map((p) => ({
+      actualRenderFps: p.actualRenderFps,
+      renderIntervalP95Ms: p.renderIntervalP95Ms,
+      renderExecP95Ms: p.renderExecP95Ms,
+      droppedFramesOver40ms: p.droppedFramesOver40ms,
+      skippedRafFrames: p.skippedRafFrames,
+    })),
   };
 }
 
@@ -199,12 +229,20 @@ async function measureColdLoad(browser, label, query, expectedPrefix, forbiddenP
 async function main() {
   const legacyBytes = dirBytes(path.resolve(process.cwd(), "public/assets/alley-v1"));
   const hdBytes = dirBytes(path.resolve(process.cwd(), "public/assets/hd-v1"));
+  const cpus = os.cpus();
   console.log(
     JSON.stringify(
       {
         urlBase: URL_BASE,
         warmupMs: WARMUP_MS,
         measureMs: MEASURE_MS,
+        runs: DEFAULT_RUNS,
+        host: {
+          cpuModel: cpus[0]?.model || "unknown",
+          logicalCores: cpus.length,
+          platform: os.platform(),
+          release: os.release(),
+        },
         assets: {
           legacyBytes,
           legacyKB: round1(legacyBytes / 1024),
@@ -221,36 +259,42 @@ async function main() {
     args: ["--enable-precise-memory-info"],
   });
   try {
-    const coldLoad = [
-      await measureColdLoad(
-        browser,
-        "hd-default-cold-load",
-        "?fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC",
-        "/assets/hd-v1/",
-        "/assets/alley-v1/",
-      ),
-      await measureColdLoad(
-        browser,
-        "legacy-fallback-cold-load",
-        "?art=legacy&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC",
-        "/assets/alley-v1/",
-        "/assets/hd-v1/",
-      ),
-    ];
+    const coldLoad = RUN_COLD_LOAD
+      ? [
+          await measureColdLoad(
+            browser,
+            "hd-default-cold-load",
+            "?fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC",
+            "/assets/hd-v1/",
+            "/assets/alley-v1/",
+          ),
+          await measureColdLoad(
+            browser,
+            "legacy-fallback-cold-load",
+            "?art=legacy&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC",
+            "/assets/alley-v1/",
+            "/assets/hd-v1/",
+          ),
+        ]
+      : [];
 
-    const configs = [
+    const allConfigs = [
       ["legacy-desktop-1x-dusk", "?art=legacy&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC", { width: 1366, height: 768 }, 1],
-      ["hd-desktop-1x-dusk", "?fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC", { width: 1366, height: 768 }, 1],
+      ["hd-desktop-1x-dusk", "?art=hd&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC", { width: 1366, height: 768 }, 1],
+      ["hd-desktop-1x-night", "?art=hd&fixture=high-activity&time=2026-05-10T22:00:00Z&tz=UTC", { width: 1366, height: 768 }, 1],
       ["legacy-desktop-1x-day", "?art=legacy&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC", { width: 1366, height: 768 }, 1],
-      ["hd-desktop-1x-day", "?fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC", { width: 1366, height: 768 }, 1],
+      ["hd-desktop-1x-day", "?art=hd&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC", { width: 1366, height: 768 }, 1],
       ["legacy-mobile-2x-dusk", "?art=legacy&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC", { width: 375, height: 812 }, 2],
-      ["hd-mobile-2x-dusk", "?fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC", { width: 375, height: 812 }, 2],
+      ["hd-mobile-2x-dusk", "?art=hd&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC", { width: 375, height: 812 }, 2],
       ["legacy-mobile-2x-day", "?art=legacy&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC", { width: 375, height: 812 }, 2],
-      ["hd-mobile-2x-day", "?fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC", { width: 375, height: 812 }, 2],
+      ["hd-mobile-2x-day", "?art=hd&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC", { width: 375, height: 812 }, 2],
     ];
+    const configs = FILTER_LABELS
+      ? allConfigs.filter(([label]) => FILTER_LABELS.includes(label))
+      : allConfigs;
     const results = [];
     for (const [label, query, viewport, dpr] of configs) {
-      results.push(await benchModeRepeated(browser, label, query, viewport, dpr, 2));
+      results.push(await benchModeRepeated(browser, label, query, viewport, dpr, DEFAULT_RUNS));
     }
     console.log(JSON.stringify({ coldLoad, benchmarks: results }, null, 2));
   } finally {

@@ -7,12 +7,14 @@ import type { LightingMode } from "@/engine/scene-types";
 export interface GitHubStatusBanner {
   kind: "loading" | "error" | "stale" | "info";
   message: string;
+  retryable?: boolean;
 }
 
 interface TopHudProps {
   lightingMode: LightingMode;
   timeState: LocalTimeSnapshot;
   isDemoData: boolean;
+  artMode: "hd" | "legacy";
   activeUsername: string | null;
   isStaleData: boolean;
   usernameInput: string;
@@ -28,6 +30,7 @@ interface TopHudProps {
   onSubmitUsername: (raw: string) => void;
   onReturnToDemo: () => void;
   onShareLink: () => void;
+  onRetryGitHub: () => void;
   onDismissStatus: () => void;
   onToggleFullscreen: () => void;
   onEnterFocusMode: () => void;
@@ -39,6 +42,7 @@ export function TopHud({
   lightingMode,
   timeState,
   isDemoData,
+  artMode,
   activeUsername,
   isStaleData,
   usernameInput,
@@ -54,6 +58,7 @@ export function TopHud({
   onSubmitUsername,
   onReturnToDemo,
   onShareLink,
+  onRetryGitHub,
   onDismissStatus,
   onToggleFullscreen,
   onEnterFocusMode,
@@ -76,7 +81,7 @@ export function TopHud({
   };
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-2 p-2.5 sm:p-4">
+    <div className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-1.5 p-2 sm:gap-2 sm:p-4">
       {/* Top Left: Compact GitHem Branding + Username Entry + Optional Creator Credit */}
       <div className="pointer-events-auto flex max-w-full flex-col gap-1.5">
         <div
@@ -87,10 +92,23 @@ export function TopHud({
             <h1 className="font-serif text-lg font-semibold tracking-tight sm:text-xl">
               Git<span className={isDark ? "text-[#e8b863]" : "text-[#b4462c]"}>Hem</span>
             </h1>
-            <p className={`hidden font-serif text-[11px] italic md:block ${isDark ? "text-[#b7afa1]" : "text-[#6a5545]"}`}>
+            <p className={`hidden font-serif text-[11px] italic lg:block ${isDark ? "text-[#b7afa1]" : "text-[#6a5545]"}`}>
               {SITE_CONFIG.vietnameseTagline}
             </p>
           </div>
+
+          {artMode === "legacy" && (
+            <span
+              data-testid="legacy-mode-badge"
+              className={`rounded-sm border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-[0.1em] ${
+                isDark
+                  ? "border-[#8ca2c4]/60 bg-[#243248]/70 text-[#d8e6fc]"
+                  : "border-[#5d718f]/50 bg-[#e6eef8]/95 text-[#2d405c]"
+              }`}
+            >
+              Legacy 960
+            </span>
+          )}
 
           {isDemoData ? (
             <span
@@ -163,7 +181,7 @@ export function TopHud({
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
-              className={`min-h-[34px] sm:min-h-[26px] w-[112px] sm:w-[140px] rounded-sm border px-2 py-0.5 font-mono text-[11px] focus:outline-none focus:ring-1 ${
+              className={`min-h-[34px] sm:min-h-[26px] w-[128px] sm:w-[144px] lg:w-[162px] rounded-sm border px-2 py-0.5 font-mono text-[11px] focus:outline-none focus:ring-1 ${
                 isDark
                   ? "border-[#3c4a66] bg-[#141a28]/90 text-[#ece4d5] placeholder:text-[#8490a8] focus:ring-[#e8b863]"
                   : "border-[#c4ab8a] bg-[#fffaf0]/95 text-[#241b15] placeholder:text-[#8a7562] focus:ring-[#b4462c]"
@@ -198,13 +216,14 @@ export function TopHud({
               target="_blank"
               rel="noreferrer"
               data-testid="creator-credit-link"
+              aria-label="Lewis (@y0unglewis) on GitHub"
               className={`font-semibold underline underline-offset-2 transition-colors ${
                 isDark
                   ? "text-[#ffd98a] hover:text-[#fff3cc]"
                   : "text-[#8c331e] hover:text-[#b4462c]"
               }`}
             >
-              {SITE_CONFIG.creatorName}
+              {SITE_CONFIG.creatorName} (@y0unglewis)
             </a>
           </div>
         )}
@@ -226,20 +245,33 @@ export function TopHud({
             }`}
           >
             <span>{githubStatus?.message ?? shareNotice}</span>
-            <button
-              type="button"
-              onClick={onDismissStatus}
-              aria-label="Dismiss status message"
-              className="shrink-0 rounded-sm px-1 font-mono text-[10px] opacity-80 hover:opacity-100"
-            >
-              x
-            </button>
+            <div className="flex shrink-0 items-center gap-1">
+              {githubStatus?.kind === "error" && githubStatus.retryable && (
+                <button
+                  type="button"
+                  data-testid="github-retry-btn"
+                  disabled={githubLoading}
+                  onClick={onRetryGitHub}
+                  className={`rounded-sm border px-1.5 py-0.5 font-mono text-[10px] font-medium transition-colors disabled:opacity-60 ${btnIdle}`}
+                >
+                  Retry
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onDismissStatus}
+                aria-label="Dismiss status message"
+                className="shrink-0 rounded-sm px-1 font-mono text-[10px] opacity-80 hover:opacity-100"
+              >
+                x
+              </button>
+            </div>
           </div>
         )}
       </div>
 
       {/* Top Right: Read-Only Local Hour Badge + Board, Focus, Fullscreen, and Info Controls */}
-      <div className="pointer-events-auto flex flex-col items-end gap-1.5">
+      <div className="pointer-events-auto ml-auto flex flex-col items-end gap-1.5">
         <div className={`flex flex-wrap items-center gap-1 rounded-sm border p-1 ${surface}`}>
           <span
             data-testid="local-time-badge"

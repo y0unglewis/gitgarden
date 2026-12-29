@@ -3,6 +3,15 @@ import { validateGitHubUsername } from "@/domain/github/username";
 import { isValidIanaTimeZone } from "@/domain/time/local-time";
 
 export type FocusPresetId = "hcmute" | "residence17" | "komorebi";
+export type HdFocusPresetId =
+  | "komorebi"
+  | "grocery"
+  | "residence17"
+  | "cafe"
+  | "repair"
+  | "hem18"
+  | "hcmute"
+  | "busstop";
 
 export const FOCUS_PRESETS: Readonly<
   Record<FocusPresetId, { centerX: number; centerY: number; zoom: number }>
@@ -10,6 +19,17 @@ export const FOCUS_PRESETS: Readonly<
   hcmute: { centerX: 836, centerY: 265, zoom: 3 },
   residence17: { centerX: 298, centerY: 206, zoom: 4 },
   komorebi: { centerX: 72, centerY: 326, zoom: 3.5 },
+});
+
+const HD_FOCUS_KEYS: Readonly<Record<HdFocusPresetId, true>> = Object.freeze({
+  komorebi: true,
+  grocery: true,
+  residence17: true,
+  cafe: true,
+  repair: true,
+  hem18: true,
+  hcmute: true,
+  busstop: true,
 });
 
 const hasOwn = Object.prototype.hasOwnProperty;
@@ -21,11 +41,13 @@ const STRICT_ISO_INSTANT_RE =
 export interface ParsedPreviewParams {
   fixtureId: DemoFixtureId | null;
   focusPreset: FocusPresetId | null;
+  hdFocusPreset: HdFocusPresetId | null;
   pinnedTime: Date | null;
   timeZoneOverride: string | null;
   freezeClock: boolean;
   githubUser: string | null;
   invalidGithubUser: string | null;
+  artMode: "legacy" | "hd";
 }
 
 /**
@@ -46,6 +68,10 @@ export function parsePreviewParams(search: string | URLSearchParams): ParsedPrev
     rawFocus && hasOwn.call(FOCUS_PRESETS, rawFocus)
       ? (rawFocus as FocusPresetId)
       : null;
+  const hdFocusPreset =
+    rawFocus && hasOwn.call(HD_FOCUS_KEYS, rawFocus)
+      ? (rawFocus as HdFocusPresetId)
+      : null;
 
   let pinnedTime: Date | null = null;
   const rawTime = params.get("time");
@@ -60,6 +86,7 @@ export function parsePreviewParams(search: string | URLSearchParams): ParsedPrev
   const timeZoneOverride = rawTz && isValidIanaTimeZone(rawTz) ? rawTz.trim() : null;
 
   const freezeClock = params.get("freezeClock") === "1";
+  const artMode: "legacy" | "hd" = params.get("art") === "legacy" ? "legacy" : "hd";
 
   let githubUser: string | null = null;
   let invalidGithubUser: string | null = null;
@@ -76,10 +103,12 @@ export function parsePreviewParams(search: string | URLSearchParams): ParsedPrev
   return {
     fixtureId,
     focusPreset,
+    hdFocusPreset,
     pinnedTime,
     timeZoneOverride,
     freezeClock,
     githubUser,
     invalidGithubUser,
+    artMode,
   };
 }

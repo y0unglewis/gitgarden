@@ -297,4 +297,153 @@ describe("GitHub contributions API handler (Pages Functions-compatible)", () => 
     });
     expect(c.status).toBe(429);
   });
+
+  it("times out stalled response bodies and cancels the unconsumed stream", async () => {
+    const cancelSpy = vi.fn(async () => {});
+    const fetchMock = vi.fn(async () => ({
+      status: 200,
+      ok: true,
+      headers: new Headers({ "Content-Type": "application/json" }),
+      body: { cancel: cancelSpy },
+      json: () => new Promise<unknown>(() => {}),
+    }));
+
+    const res = await handleGitHubContributionsRequest(
+      new Request("https://githem.pages.dev/api/github/contributions?username=stalled-body"),
+      {
+        token: SECRET_TOKEN,
+        timeoutMs: 30,
+        fetchImpl: fetchMock as unknown as typeof fetch,
+      },
+    );
+
+    expect(res.status).toBe(504);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    const text = await res.text();
+    expect(text).not.toContain(SECRET_TOKEN);
+    const body = JSON.parse(text);
+    expect(body.status).toBe("upstream_error");
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("enforces one shared timeout across fetch and response body consumption", async () => {
+    const cancelSpy = vi.fn(async () => {});
+    const fetchMock = vi.fn(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+      return {
+        status: 200,
+        ok: true,
+        headers: new Headers({ "Content-Type": "application/json" }),
+        body: { cancel: cancelSpy },
+        json: async () => {
+          await new Promise((r) => setTimeout(r, 40));
+          return { data: { user: null } };
+        },
+      };
+    });
+
+    const res = await handleGitHubContributionsRequest(
+      new Request("https://githem.pages.dev/api/github/contributions?username=combined-slow"),
+      {
+        token: SECRET_TOKEN,
+        timeoutMs: 45,
+        fetchImpl: fetchMock as unknown as typeof fetch,
+      },
+    );
+
+    expect(res.status).toBe(504);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect((await res.json()).status).toBe("upstream_error");
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to stale cache when response body consumption times out", async () => {
+    let clockMs = Date.parse("2026-05-10T12:00:00Z");
+    let stallBody = false;
+    const cancelSpy = vi.fn(async () => {});
+    const fetchMock = vi.fn(async () => {
+      if (!stallBody) return okGraphQLResponse("stale-body-user", 2);
+      return {
+        status: 200,
+        ok: true,
+        headers: new Headers({ "Content-Type": "application/json" }),
+        body: { cancel: cancelSpy },
+        json: () => new Promise<unknown>(() => {}),
+      };
+    });
+    const cache = new MemoryGitHubCache(100, () => clockMs);
+
+    const fresh = await handleGitHubContributionsRequest(
+      new Request("https://githem.pages.dev/api/github/contributions?username=stale-body-user"),
+      {
+        token: SECRET_TOKEN,
+        fetchImpl: fetchMock as unknown as typeof fetch,
+        cache,
+        now: () => new Date(clockMs),
+      },
+    );
+    expect(fresh.status).toBe(200);
+    expect(fresh.headers.get("X-GitHem-Cache")).toBe("MISS");
+
+    clockMs += 31 * 60 * 1000;
+    stallBody = true;
+    const stale = await handleGitHubContributionsRequest(
+      new Request("https://githem.pages.dev/api/github/contributions?username=stale-body-user"),
+      {
+        token: SECRET_TOKEN,
+        timeoutMs: 25,
+        fetchImpl: fetchMock as unknown as typeof fetch,
+        cache,
+        now: () => new Date(clockMs),
+      },
+    );
+    expect(stale.status).toBe(200);
+    expect(stale.headers.get("X-GitHem-Cache")).toBe("STALE");
+    const staleBody = await stale.json();
+    expect(staleBody.profile.stale).toBe(true);
+    expect(staleBody.cache.stale).toBe(true);
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("never leaks SECRET_TOKEN across network, parse, or HTTP 500 error paths", async () => {
+    const networkErr = await handleGitHubContributionsRequest(
+      new Request("https://githem.pages.dev/api/github/contributions?username=net-leak"),
+      {
+        token: SECRET_TOKEN,
+        fetchImpl: vi.fn(async () => {
+          throw new Error(`socket error Bearer ${SECRET_TOKEN}`);
+        }) as unknown as typeof fetch,
+      },
+    );
+    expect(networkErr.status).toBe(502);
+    expect(await networkErr.text()).not.toContain(SECRET_TOKEN);
+
+    const parseErr = await handleGitHubContributionsRequest(
+      new Request("https://githem.pages.dev/api/github/contributions?username=parse-leak"),
+      {
+        token: SECRET_TOKEN,
+        fetchImpl: vi.fn(async () => ({
+          status: 200,
+          ok: true,
+          headers: new Headers({ "Content-Type": "application/json" }),
+          body: null,
+          json: async () => {
+            throw new Error(`parse failed ${SECRET_TOKEN}`);
+          },
+        })) as unknown as typeof fetch,
+      },
+    );
+    expect(parseErr.status).toBe(502);
+    expect(await parseErr.text()).not.toContain(SECRET_TOKEN);
+
+    const serverErr = await handleGitHubContributionsRequest(
+      new Request("https://githem.pages.dev/api/github/contributions?username=http-500-leak"),
+      {
+        token: SECRET_TOKEN,
+        fetchImpl: vi.fn(async () => new Response(`internal error ${SECRET_TOKEN}`, { status: 500 })) as unknown as typeof fetch,
+      },
+    );
+    expect(serverErr.status).toBe(502);
+    expect(await serverErr.text()).not.toContain(SECRET_TOKEN);
+  });
 });

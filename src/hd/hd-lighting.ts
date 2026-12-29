@@ -1,5 +1,6 @@
 import type { LightingMode } from "@/engine/scene-types";
-import { HD_BUILDING_LINE_Y, HD_WORLD_HEIGHT, HD_WORLD_WIDTH } from "./hd-registry";
+import type { LoadedHdAtlas } from "./hd-loader";
+import { getHdSpriteMeta, HD_BUILDING_LINE_Y, HD_WORLD_HEIGHT, HD_WORLD_WIDTH } from "./hd-registry";
 import type { HdLightSource, HdSceneModel } from "./hd-scene";
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -37,8 +38,55 @@ function drawAnimeCloud(
   ctx.fillRect(x + 42, y - 15, Math.max(12, w - 98), 3);
 }
 
+function drawDistantCitySilhouette(ctx: CanvasRenderingContext2D, mode: LightingMode): void {
+  const farColor =
+    mode === "night"
+      ? "#1d2c52"
+      : mode === "dusk"
+        ? "#6b547c"
+        : mode === "dawn"
+          ? "#a393a8"
+          : "#9bc1d1";
+  const midColor =
+    mode === "night"
+      ? "#162242"
+      : mode === "dusk"
+        ? "#52416a"
+        : mode === "dawn"
+          ? "#8c7f99"
+          : "#84adc1";
+
+  // Far hazy high-rise silhouette blocks (adds atmospheric depth behind painted skyline)
+  ctx.fillStyle = farColor;
+  const farTowers: ReadonlyArray<[number, number, number]> = [
+    [60, 290, 96], [210, 326, 74], [380, 268, 86], [560, 312, 110],
+    [760, 286, 84], [940, 250, 98], [1160, 304, 108], [1360, 272, 92],
+    [1580, 298, 102], [1810, 262, 88], [2020, 308, 112], [2240, 278, 96],
+    [2450, 296, 116],
+  ];
+  for (const [x, topY, w] of farTowers) {
+    ctx.fillRect(x, topY, w, 514 - topY);
+    if (x % 3 === 0) {
+      ctx.fillRect(x + 12, topY - 12, Math.max(18, w - 28), 12);
+    }
+  }
+
+  // Mid-distance Saigon rooftop terraces & water-tower silhouettes
+  ctx.fillStyle = midColor;
+  const midBlocks: ReadonlyArray<[number, number, number]> = [
+    [14, 344, 140], [280, 356, 128], [492, 336, 122], [684, 352, 144],
+    [880, 332, 118], [1076, 354, 134], [1292, 338, 128], [1486, 360, 124],
+    [1694, 340, 138], [1922, 356, 130], [2138, 336, 142], [2368, 352, 126],
+    [2552, 342, 124],
+  ];
+  for (const [x, topY, w] of midBlocks) {
+    ctx.fillRect(x, topY, w, 514 - topY);
+    ctx.fillRect(x + w - 26, topY - 16, 18, 16);
+  }
+}
+
 /**
- * Concept-art inspired 4-period cinematic skies (`1440x810`) with layered backlit anime clouds.
+ * Concept-art inspired 4-period cinematic skies (`2688x810`) with distant rooftops & layered backlit clouds.
  */
 export function renderHdSky(ctx: CanvasRenderingContext2D, mode: LightingMode): void {
   if (mode === "day") {
@@ -59,6 +107,7 @@ export function renderHdSky(ctx: CanvasRenderingContext2D, mode: LightingMode): 
     drawAnimeCloud(ctx, 1540, 88, 224, "#fffdf5", "#f4f1e8", "#cfe0e6");
     drawAnimeCloud(ctx, 2040, 116, 186, "#fffdf5", "#f4f1e8", "#cfe0e6");
     drawAnimeCloud(ctx, 2410, 94, 170, "#fffdf5", "#f4f1e8", "#cfe0e6");
+    drawDistantCitySilhouette(ctx, mode);
     return;
   }
 
@@ -79,6 +128,7 @@ export function renderHdSky(ctx: CanvasRenderingContext2D, mode: LightingMode): 
     drawAnimeCloud(ctx, 1160, 124, 164, "#ffefe0", "#f4cbb2", "#c8a1a8");
     drawAnimeCloud(ctx, 1660, 104, 216, "#ffefe0", "#f4cbb2", "#c8a1a8");
     drawAnimeCloud(ctx, 2180, 122, 192, "#ffefe0", "#f4cbb2", "#c8a1a8");
+    drawDistantCitySilhouette(ctx, mode);
     return;
   }
 
@@ -111,6 +161,7 @@ export function renderHdSky(ctx: CanvasRenderingContext2D, mode: LightingMode): 
       ctx.fillStyle = "#fff1cf";
       ctx.fillRect(sx, sy, 2, 2);
     }
+    drawDistantCitySilhouette(ctx, mode);
     return;
   }
 
@@ -126,11 +177,11 @@ export function renderHdSky(ctx: CanvasRenderingContext2D, mode: LightingMode): 
     ctx.fillRect(0, y, HD_WORLD_WIDTH, h);
   }
   ctx.fillStyle = "#faeec8";
-  ctx.fillRect(2160, 58, 28, 28);
-  ctx.fillRect(2154, 64, 40, 16);
-  ctx.fillRect(2166, 52, 16, 40);
+  ctx.fillRect(2390, 42, 28, 28);
+  ctx.fillRect(2384, 48, 40, 16);
+  ctx.fillRect(2396, 36, 16, 40);
   ctx.fillStyle = "#141d38";
-  ctx.fillRect(2172, 50, 24, 30);
+  ctx.fillRect(2402, 34, 24, 30);
 
   const stars: Array<[number, number]> = [
     [82, 42], [190, 88], [286, 36], [420, 74], [540, 28], [670, 92],
@@ -142,6 +193,7 @@ export function renderHdSky(ctx: CanvasRenderingContext2D, mode: LightingMode): 
     ctx.fillStyle = i % 3 === 0 ? "#fff3c8" : "#d4e3fa";
     ctx.fillRect(sx, sy, i % 4 === 0 ? 3 : 2, i % 4 === 0 ? 3 : 2);
   }
+  drawDistantCitySilhouette(ctx, mode);
 }
 
 function drawRadialGlow(
@@ -228,29 +280,271 @@ function drawHdLight(
 }
 
 /**
- * Renders static architectural wall contact shadows & Day dappled foliage sunlight
- * into the offscreen static base canvas (once per seed/lightingMode change).
+ * Renders static architectural wall contact shadows, directional period cast shadows,
+ * and Day dappled foliage sunlight into the offscreen static base canvas.
  */
 export function renderHdStaticGroundLighting(
   ctx: CanvasRenderingContext2D,
   lightingMode: LightingMode,
 ): void {
-  // Architectural contact shadow & awning cast shadow across the terrazzo sidewalk
   ctx.save();
-  ctx.fillStyle = "rgba(42, 28, 48, 0.22)";
-  ctx.fillRect(0, HD_BUILDING_LINE_Y, HD_WORLD_WIDTH, 10);
-  ctx.fillStyle = "rgba(42, 28, 48, 0.11)";
-  ctx.fillRect(0, HD_BUILDING_LINE_Y + 10, HD_WORLD_WIDTH, 14);
-  if (lightingMode === "day") {
-    ctx.fillStyle = "rgba(255, 246, 214, 0.14)";
+  // Base wall contact shadow seam
+  ctx.fillStyle =
+    lightingMode === "night" ? "rgba(18, 22, 42, 0.34)" : "rgba(42, 28, 48, 0.24)";
+  ctx.fillRect(0, HD_BUILDING_LINE_Y, HD_WORLD_WIDTH, 9);
+
+  // Period-specific directional cast shadow apron across terrazzo sidewalk
+  if (lightingMode === "dawn") {
+    ctx.fillStyle = "rgba(58, 72, 108, 0.16)";
+    ctx.fillRect(0, HD_BUILDING_LINE_Y + 9, HD_WORLD_WIDTH, 24);
+    ctx.fillStyle = "rgba(255, 222, 178, 0.11)";
+    for (const [px, pw] of [[180, 92], [580, 78], [940, 128], [1440, 84], [1980, 118], [2400, 82]] as const) {
+      ctx.fillRect(px, HD_BUILDING_LINE_Y + 34, pw, 16);
+    }
+  } else if (lightingMode === "dusk") {
+    ctx.fillStyle = "rgba(68, 40, 78, 0.18)";
+    ctx.fillRect(0, HD_BUILDING_LINE_Y + 9, HD_WORLD_WIDTH, 20);
+  } else if (lightingMode === "night") {
+    ctx.fillStyle = "rgba(14, 18, 36, 0.2)";
+    ctx.fillRect(0, HD_BUILDING_LINE_Y + 9, HD_WORLD_WIDTH, 16);
+  } else {
+    ctx.fillStyle = "rgba(42, 28, 48, 0.11)";
+    ctx.fillRect(0, HD_BUILDING_LINE_Y + 9, HD_WORLD_WIDTH, 14);
+    ctx.fillStyle = "rgba(255, 246, 214, 0.15)";
     for (const [px, py, pw] of [
       [140, 598, 52], [410, 610, 48], [680, 594, 46], [890, 616, 62],
       [1138, 602, 54], [1390, 612, 48], [1960, 608, 68], [2410, 612, 56],
     ] as const) {
       ctx.fillRect(px, py, pw, 12);
     }
-    ctx.fillStyle = "rgba(255, 242, 212, 0.04)";
-    ctx.fillRect(0, 0, HD_WORLD_WIDTH, HD_WORLD_HEIGHT);
+  }
+  ctx.restore();
+}
+
+/**
+ * Bakes a non-uniform vertical & directional color-grading map for a single cached `multiply` blit.
+ * CRITICAL: Keeps upper sky y = 0..220 pure #ffffff so the world zenith matches
+ * `renderHdViewportSkyExtension` with zero visible horizontal seam.
+ */
+export function renderHdGradeMap(ctx: CanvasRenderingContext2D, mode: LightingMode): void {
+  ctx.save();
+  ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, HD_WORLD_WIDTH, HD_WORLD_HEIGHT);
+
+  if (mode === "day") {
+    ctx.restore();
+    return;
+  }
+
+  if (typeof ctx.createLinearGradient === "function") {
+    const grad = ctx.createLinearGradient(0, 220, 0, HD_WORLD_HEIGHT);
+    if (mode === "dawn") {
+      grad.addColorStop(0, "#ffffff");
+      grad.addColorStop(0.28, "#f6e0ce");
+      grad.addColorStop(0.65, "#e0c8c0");
+      grad.addColorStop(1, "#c8b8bc");
+    } else if (mode === "dusk") {
+      grad.addColorStop(0, "#ffffff");
+      grad.addColorStop(0.24, "#cbb2c4");
+      grad.addColorStop(0.62, "#a88ab0");
+      grad.addColorStop(1, "#8c74a2");
+    } else {
+      grad.addColorStop(0, "#ffffff");
+      grad.addColorStop(0.22, "#8094bf");
+      grad.addColorStop(0.58, "#6a80b0");
+      grad.addColorStop(1, "#5c709e");
+    }
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 220, HD_WORLD_WIDTH, HD_WORLD_HEIGHT - 220);
+  } else {
+    ctx.fillStyle = mode === "dawn" ? "#e0c8c0" : mode === "dusk" ? "#a88ab0" : "#6c80ad";
+    ctx.fillRect(0, 220, HD_WORLD_WIDTH, HD_WORLD_HEIGHT - 220);
+  }
+
+  // Subtle directional warm-side sunlight bounce (Dawn left, Dusk right)
+  if (mode === "dawn" && typeof ctx.createLinearGradient === "function") {
+    ctx.globalCompositeOperation = "screen";
+    const sunRim = ctx.createLinearGradient(0, 0, HD_WORLD_WIDTH * 0.55, 0);
+    sunRim.addColorStop(0, "rgba(255, 212, 162, 0.16)");
+    sunRim.addColorStop(1, "rgba(255, 212, 162, 0)");
+    ctx.fillStyle = sunRim;
+    ctx.fillRect(0, 240, HD_WORLD_WIDTH, HD_WORLD_HEIGHT - 240);
+  } else if (mode === "dusk" && typeof ctx.createLinearGradient === "function") {
+    ctx.globalCompositeOperation = "screen";
+    const sunsetRim = ctx.createLinearGradient(HD_WORLD_WIDTH, 0, HD_WORLD_WIDTH * 0.42, 0);
+    sunsetRim.addColorStop(0, "rgba(248, 164, 118, 0.15)");
+    sunsetRim.addColorStop(1, "rgba(248, 164, 118, 0)");
+    ctx.fillStyle = sunsetRim;
+    ctx.fillRect(0, 240, HD_WORLD_WIDTH, HD_WORLD_HEIGHT - 240);
+  }
+  ctx.restore();
+}
+
+/**
+ * Seamless upper-sky extension drawn above `rect.y` in Fit / tall viewports.
+ * Matches `renderHdSky`'s exact zenith hex at y = topH with layered clouds & stars.
+ */
+export function renderHdViewportSkyExtension(
+  ctx: CanvasRenderingContext2D,
+  viewportW: number,
+  topH: number,
+  lightingMode: LightingMode,
+): void {
+  if (topH <= 0) return;
+  ctx.save();
+  const zenithHex =
+    lightingMode === "night"
+      ? "#0d162c"
+      : lightingMode === "dusk"
+        ? "#18466a"
+        : lightingMode === "dawn"
+          ? "#344f76"
+          : "#417ea6";
+  const seamHex =
+    lightingMode === "night"
+      ? "#141d38"
+      : lightingMode === "dusk"
+        ? "#296991"
+        : lightingMode === "dawn"
+          ? "#4b6b96"
+          : "#5d9ec4";
+
+  if (typeof ctx.createLinearGradient === "function") {
+    const grad = ctx.createLinearGradient(0, 0, 0, topH);
+    grad.addColorStop(0, zenithHex);
+    grad.addColorStop(1, seamHex);
+    ctx.fillStyle = grad;
+  } else {
+    ctx.fillStyle = seamHex;
+  }
+  ctx.fillRect(0, 0, viewportW, topH + 1);
+
+  if (lightingMode === "night" || lightingMode === "dusk") {
+    const starColor = lightingMode === "night" ? "#e8f0ff" : "#ffe8c2";
+    const step = lightingMode === "night" ? 96 : 152;
+    for (let sx = 42; sx < viewportW; sx += step) {
+      const sy = Math.max(8, ((sx * 37) % Math.max(16, Math.round(topH - 12))));
+      ctx.fillStyle = starColor;
+      ctx.fillRect(sx, sy, (sx % 3 === 0 ? 3 : 2), (sx % 3 === 0 ? 3 : 2));
+    }
+  } else {
+    const cloudTop = lightingMode === "dawn" ? "#ffefe0" : "#f7f9fc";
+    const cloudMid = lightingMode === "dawn" ? "#f4cbb2" : "#e6eff5";
+    const cloudSh = lightingMode === "dawn" ? "#b799aa" : "#b8d2e2";
+    const count = Math.max(2, Math.ceil(viewportW / 320));
+    for (let i = 0; i < count; i++) {
+      const cx = i * 320 + 60;
+      const cy = Math.max(20, Math.round(topH * (i % 2 === 0 ? 0.56 : 0.36)));
+      drawAnimeCloud(ctx, cx, cy, 138 + (i % 3) * 24, cloudTop, cloudMid, cloudSh);
+    }
+  }
+  ctx.restore();
+}
+
+/**
+ * Seamless lower foreground extension drawn below `rect.y + rect.height` in Fit / tall viewports.
+ * Extends asphalt road apron, curb lip, iron guardrail, and corner foliage planters.
+ */
+export function renderHdViewportForegroundExtension(
+  ctx: CanvasRenderingContext2D,
+  viewportW: number,
+  startY: number,
+  bottomH: number,
+  lightingMode: LightingMode,
+  atlas?: LoadedHdAtlas | null,
+): void {
+  if (bottomH <= 0) return;
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+
+  const apronColor =
+    lightingMode === "night"
+      ? "#31354a"
+      : lightingMode === "dusk"
+        ? "#4a435a"
+        : lightingMode === "dawn"
+          ? "#555060"
+          : "#5a5866";
+  const deepRoad =
+    lightingMode === "night"
+      ? "#222536"
+      : lightingMode === "dusk"
+        ? "#352f42"
+        : lightingMode === "dawn"
+          ? "#413d4c"
+          : "#464452";
+  const curbHi =
+    lightingMode === "night"
+      ? "#3f465e"
+      : lightingMode === "dusk"
+        ? "#6a596c"
+        : "#7e7682";
+  const seamLine =
+    lightingMode === "night"
+      ? "#1b1e2e"
+      : lightingMode === "dusk"
+        ? "#2c2638"
+        : "#383444";
+
+  // Extended near-side concrete promenade apron directly under the in-world iron guardrail
+  // (no duplicate guardrail bar; rich stepped depth & slab seams for fullscreen framing)
+  ctx.fillStyle = apronColor;
+  ctx.fillRect(0, startY, viewportW, Math.min(22, bottomH));
+  ctx.fillStyle = curbHi;
+  ctx.fillRect(0, startY, viewportW, 3);
+  ctx.fillStyle = deepRoad;
+  ctx.fillRect(0, startY + 22, viewportW, Math.max(0, bottomH - 22));
+  ctx.fillStyle = seamLine;
+  ctx.fillRect(0, startY + 21, viewportW, 2);
+
+  // Subtle horizontal perspective slab courses & vertical stone joints
+  for (let rowY = startY + 52; rowY < startY + bottomH; rowY += 36) {
+    ctx.fillStyle = seamLine;
+    ctx.fillRect(0, rowY, viewportW, 2);
+  }
+  ctx.fillStyle = seamLine;
+  for (let sx = 0; sx < viewportW; sx += 96) {
+    ctx.fillRect(sx, startY + 22, 2, bottomH - 22);
+  }
+  // Subtle atmospheric darkening gradient toward very bottom edge
+  if (typeof ctx.createLinearGradient === "function" && bottomH > 12) {
+    const shade = ctx.createLinearGradient(0, startY, 0, startY + bottomH);
+    shade.addColorStop(0, "rgba(12, 14, 24, 0)");
+    shade.addColorStop(1, lightingMode === "night" ? "rgba(8, 10, 22, 0.48)" : "rgba(18, 16, 28, 0.28)");
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, startY, viewportW, bottomH);
+  }
+
+  // Corner botanical silhouettes framing left/right edges when atlas is ready
+  const groundSheet = atlas?.sheets.hdGroundFg;
+  if (groundSheet && bottomH >= 48) {
+    const leafMeta = getHdSpriteMeta("hd_fg_leaves");
+    ctx.globalAlpha = lightingMode === "night" ? 0.55 : 0.82;
+    ctx.drawImage(
+      groundSheet,
+      leafMeta.x,
+      leafMeta.y,
+      leafMeta.w,
+      leafMeta.h,
+      -18,
+      Math.round(startY + bottomH - leafMeta.h * 0.72),
+      leafMeta.w,
+      leafMeta.h,
+    );
+    const flwMeta = getHdSpriteMeta("hd_fg_flowers");
+    ctx.drawImage(
+      groundSheet,
+      flwMeta.x,
+      flwMeta.y,
+      flwMeta.w,
+      flwMeta.h,
+      Math.round(viewportW - flwMeta.w + 22),
+      Math.round(startY + bottomH - flwMeta.h * 0.72),
+      flwMeta.w,
+      flwMeta.h,
+    );
+    ctx.globalAlpha = 1;
   }
   ctx.restore();
 }
@@ -295,10 +589,12 @@ export function renderHdLightingPass(
   elapsedMs: number,
   reducedMotion: boolean,
   lightMapCanvas?: HTMLCanvasElement,
+  gradeCanvas?: HTMLCanvasElement,
+  clipMin = 0,
+  clipW = HD_WORLD_WIDTH,
 ): void {
   if (scene.lightingMode === "day") {
     if (!lightMapCanvas) {
-      // Fallback path when static ground lighting was not pre-baked into staticCanvas
       renderHdStaticGroundLighting(ctx, "day");
     }
     return;
@@ -314,7 +610,7 @@ export function renderHdLightingPass(
   const drawLights = (scaleFor: (light: HdLightSource) => number) => {
     if (lightMapCanvas) {
       ctx.globalAlpha = lightMapAlpha;
-      ctx.drawImage(lightMapCanvas, 0, 0);
+      ctx.drawImage(lightMapCanvas, clipMin, 0, clipW, HD_WORLD_HEIGHT, clipMin, 0, clipW, HD_WORLD_HEIGHT);
       ctx.globalAlpha = 1;
       return;
     }
@@ -328,14 +624,15 @@ export function renderHdLightingPass(
   if (scene.lightingMode === "dawn") {
     ctx.save();
     ctx.globalCompositeOperation = "multiply";
-    ctx.fillStyle = "#dfcbc0";
-    ctx.fillRect(0, 0, HD_WORLD_WIDTH, HD_WORLD_HEIGHT);
+    if (gradeCanvas) {
+      ctx.drawImage(gradeCanvas, clipMin, 0, clipW, HD_WORLD_HEIGHT, clipMin, 0, clipW, HD_WORLD_HEIGHT);
+    } else {
+      ctx.fillStyle = "#dfcbc0";
+      ctx.fillRect(clipMin, 220, clipW, HD_WORLD_HEIGHT - 220);
+    }
     ctx.restore();
 
     ctx.save();
-    ctx.globalCompositeOperation = "source-over";
-    ctx.fillStyle = "rgba(248, 198, 152, 0.09)";
-    ctx.fillRect(0, 0, HD_WORLD_WIDTH, HD_WORLD_HEIGHT);
     ctx.globalCompositeOperation = "screen";
     drawLights((l) => (l.kind === "road_reflection" ? 0 : 0.36));
     ctx.restore();
@@ -343,17 +640,17 @@ export function renderHdLightingPass(
   }
 
   if (scene.lightingMode === "dusk") {
-    // Signature golden-violet twilight grade matching the approved concept art
     ctx.save();
     ctx.globalCompositeOperation = "multiply";
-    ctx.fillStyle = "#a588aa";
-    ctx.fillRect(0, 0, HD_WORLD_WIDTH, HD_WORLD_HEIGHT);
+    if (gradeCanvas) {
+      ctx.drawImage(gradeCanvas, clipMin, 0, clipW, HD_WORLD_HEIGHT, clipMin, 0, clipW, HD_WORLD_HEIGHT);
+    } else {
+      ctx.fillStyle = "#a588aa";
+      ctx.fillRect(clipMin, 220, clipW, HD_WORLD_HEIGHT - 220);
+    }
     ctx.restore();
 
     ctx.save();
-    ctx.globalCompositeOperation = "source-over";
-    ctx.fillStyle = "rgba(208, 114, 96, 0.12)";
-    ctx.fillRect(0, 0, HD_WORLD_WIDTH, HD_WORLD_HEIGHT);
     ctx.globalCompositeOperation = "screen";
     drawLights((l) => (l.kind === "road_reflection" ? 0.92 : 0.78));
     ctx.restore();
@@ -363,14 +660,15 @@ export function renderHdLightingPass(
   // Night: rich readable deep indigo ambient + crisp warm pools & wet road reflections
   ctx.save();
   ctx.globalCompositeOperation = "multiply";
-  ctx.fillStyle = "#6c80ad";
-  ctx.fillRect(0, 0, HD_WORLD_WIDTH, HD_WORLD_HEIGHT);
+  if (gradeCanvas) {
+    ctx.drawImage(gradeCanvas, clipMin, 0, clipW, HD_WORLD_HEIGHT, clipMin, 0, clipW, HD_WORLD_HEIGHT);
+  } else {
+    ctx.fillStyle = "#6c80ad";
+    ctx.fillRect(clipMin, 220, clipW, HD_WORLD_HEIGHT - 220);
+  }
   ctx.restore();
 
   ctx.save();
-  ctx.globalCompositeOperation = "source-over";
-  ctx.fillStyle = "rgba(18, 28, 56, 0.2)";
-  ctx.fillRect(0, 0, HD_WORLD_WIDTH, HD_WORLD_HEIGHT);
   ctx.globalCompositeOperation = "screen";
   drawLights(() => 1.0);
   ctx.restore();

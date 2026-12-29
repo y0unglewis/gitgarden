@@ -92,6 +92,7 @@ export function HdAlleyViewport({
   const pinchRef = useRef<{ initialDist: number; initialZoom: number } | null>(null);
 
   const [atlas, setAtlas] = useState<LoadedHdAtlas | null>(null);
+  const atlasRef = useRef<LoadedHdAtlas | null>(null);
   const [assetState, setAssetState] = useState<AssetLoadState>("loading");
   const [missingCount, setMissingCount] = useState(0);
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -102,6 +103,7 @@ export function HdAlleyViewport({
   viewportRef.current = { width: viewportW, height: viewportH };
   sceneRef.current = scene;
   timeRef.current = { localDate, localHour, timeZone, timeTransitionReason };
+  atlasRef.current = atlas;
   onCameraChangeRef.current = onCameraChange;
 
   const updateCanvasMetrics = useCallback((sim: HdSimulationState, renderMs: number) => {
@@ -149,6 +151,7 @@ export function HdAlleyViewport({
       dpr,
       sceneRef.current.lightingMode,
       hoveredSpotRef.current,
+      atlasRef.current,
     );
   }, []);
 

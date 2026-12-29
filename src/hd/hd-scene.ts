@@ -210,6 +210,10 @@ function buildOverheadWires(): OverheadWire[] {
     { id: "hd_wire_3", x0: 698, y0: 332, x1: 1564, y1: 382, sag: 22, color: "#3b3544", thickness: 1 },
     { id: "hd_wire_4", x0: 1564, y0: 376, x1: 2688, y1: 318, sag: 24, color: "#2d2834", thickness: 2 },
     { id: "hd_wire_5", x0: 1564, y0: 386, x1: 2688, y1: 334, sag: 18, color: "#3b3544", thickness: 1 },
+    // Delicate architectural service drops to facades
+    { id: "hd_wire_drop_komorebi", x0: 186, y0: 312, x1: 240, y1: 372, sag: 12, color: "#342e3d", thickness: 1 },
+    { id: "hd_wire_drop_res17", x0: 698, y0: 322, x1: 718, y1: 388, sag: 9, color: "#342e3d", thickness: 1 },
+    { id: "hd_wire_drop_cafe", x0: 1080, y0: 370, x1: 1126, y1: 422, sag: 10, color: "#342e3d", thickness: 1 },
   ];
 }
 
@@ -388,6 +392,26 @@ export function buildHdCafeScene(
       layerOrder: 0,
     },
     {
+      id: "hd_prop_plant_seam_left",
+      spriteId: "hd_potted_plant",
+      category: "prop",
+      renderPass: "ySorted",
+      x: 310,
+      y: 586,
+      sortY: 586,
+      layerOrder: 0,
+    },
+    {
+      id: "hd_prop_plant_seam_right",
+      spriteId: "hd_potted_plant",
+      category: "prop",
+      renderPass: "ySorted",
+      x: 1586,
+      y: 588,
+      sortY: 588,
+      layerOrder: 0,
+    },
+    {
       id: "hd_prop_plant_bus",
       spriteId: "hd_potted_plant",
       category: "prop",
@@ -410,13 +434,49 @@ export function buildHdCafeScene(
     },
     {
       id: "hd_veh_parked_campus_scooter",
-      spriteId: "hd_parked_scooter",
+      spriteId: "hd_parked_scooter_mint",
       category: "vehicle",
       renderPass: "ySorted",
       x: 2216,
       y: 600,
       sortY: 600,
       layerOrder: 1,
+    },
+
+    // Perched Saigon sparrows along overhead cables (feet seated on exact wire sag curve)
+    {
+      id: "hd_wire_bird_1",
+      spriteId: "hd_wire_bird",
+      category: "animal",
+      renderPass: "overhead",
+      x: 420,
+      y: 329,
+      sortY: 910,
+      layerOrder: 6,
+      animOffsetMs: 0,
+    },
+    {
+      id: "hd_wire_bird_2",
+      spriteId: "hd_wire_bird",
+      category: "animal",
+      renderPass: "overhead",
+      x: 1120,
+      y: 374,
+      sortY: 910,
+      layerOrder: 6,
+      flipX: true,
+      animOffsetMs: 360,
+    },
+    {
+      id: "hd_wire_bird_3",
+      spriteId: "hd_wire_bird",
+      category: "animal",
+      renderPass: "overhead",
+      x: 2020,
+      y: 376,
+      sortY: 910,
+      layerOrder: 6,
+      animOffsetMs: 680,
     },
 
     // Foreground tropical foliage framing bottom corners

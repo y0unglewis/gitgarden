@@ -160,6 +160,13 @@ describe("Phase 2.1B HD Vietnamese Neighborhood Prototype", () => {
     expect("hd_owner_pour" in HD_SPRITE_REGISTRY).toBe(true);
     expect("hd_bus_girl_phone" in HD_SPRITE_REGISTRY).toBe(true);
     expect("hd_city_bus_closed" in HD_SPRITE_REGISTRY).toBe(true);
+    expect("hd_fg_railing" in HD_SPRITE_REGISTRY).toBe(true);
+    expect("hd_parked_scooter_mint" in HD_SPRITE_REGISTRY).toBe(true);
+    expect("hd_wire_bird" in HD_SPRITE_REGISTRY).toBe(true);
+    expect("hd_headlight_cone" in HD_SPRITE_REGISTRY).toBe(true);
+    expect(getHdSpriteMeta("hd_bldg_bus_shelter").w).toBe(238);
+    expect(getHdSpriteMeta("hd_city_bus_closed").w).toBe(204);
+    expect(getHdSpriteMeta("hd_city_bus_open").w).toBe(204);
   });
 
   it("parses ?art=hd and all 8 HD landmark focus presets safely", () => {

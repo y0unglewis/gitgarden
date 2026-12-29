@@ -78,7 +78,7 @@ async function diffRegion(
   );
 }
 
-test.describe("GitHem Phase 2.1B - Expanded HD Vietnamese Neighborhood (?art=hd)", () => {
+test.describe("GitHem Phase 2.1B.1 - Expanded HD Vietnamese Neighborhood (?art=hd)", () => {
   test("keeps legacy / at 960x540 and loads expanded HD neighborhood at 2688x810", async ({ page }) => {
     const errors: string[] = [];
     page.on("console", (msg) => {
@@ -97,6 +97,30 @@ test.describe("GitHem Phase 2.1B - Expanded HD Vietnamese Neighborhood (?art=hd)
     await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-bus-girl-state", "waiting");
     await expect(page.getByTestId("hd-preview-badge")).toBeVisible();
     expect(errors).toEqual([]);
+  });
+
+  test("scales NPC population and rendered cafe pixels between quiet and high activity while keeping permanent owner", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1366, height: 768 });
+
+    await page.goto("/?art=hd&freezeClock=1&fixture=no-activity&focus=cafe&time=2026-05-10T12:00:00Z&tz=UTC");
+    await waitForHdReady(page);
+    const quietNpc = Number(await page.getByTestId("alley-canvas").getAttribute("data-npc-count"));
+    const quietOwner = await page.getByTestId("alley-canvas").getAttribute("data-owner-visible");
+    const quietBuf = await captureCanvasBuffer(page);
+
+    await page.goto("/?art=hd&freezeClock=1&fixture=high-activity&focus=cafe&time=2026-05-10T12:00:00Z&tz=UTC");
+    await waitForHdReady(page);
+    const highNpc = Number(await page.getByTestId("alley-canvas").getAttribute("data-npc-count"));
+    const highOwner = await page.getByTestId("alley-canvas").getAttribute("data-owner-visible");
+    const highBuf = await captureCanvasBuffer(page);
+
+    expect(quietOwner).toBe("true");
+    expect(highOwner).toBe("true");
+    expect(highNpc).toBeGreaterThan(quietNpc + 4);
+    expect(Buffer.compare(quietBuf, highBuf)).not.toBe(0);
   });
 
   test("renders live animated motion with female café owner visible and sky static", async ({ page }) => {
@@ -119,21 +143,55 @@ test.describe("GitHem Phase 2.1B - Expanded HD Vietnamese Neighborhood (?art=hd)
     expect(await diffRegion(page, "sky", skyRegion)).toBe(0);
   });
 
-  test("honors reduced-motion preference by freezing HD animation and elapsed time", async ({ page }) => {
+  test("honors reduced-motion preference by freezing HD animation and skipping live 18:00 bus sequence", async ({
+    page,
+  }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 1366, height: 768 });
-    await page.goto("/?art=hd&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC");
+    await page.clock.install({ time: new Date("2026-05-10T17:59:55Z") });
+    await page.goto("/?art=hd&fixture=high-activity&focus=busstop&tz=UTC");
     await waitForHdReady(page);
 
-    const region = { x: 100, y: 480, w: 1100, h: 260 };
+    const region = { x: 100, y: 420, w: 1100, h: 300 };
     await snapshotRegion(page, "frozen", region);
     await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-sim-frozen", "true");
-    await page.waitForTimeout(500);
+    await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-bus-girl-state", "waiting");
+    await page.waitForTimeout(400);
     expect(await diffRegion(page, "frozen", region)).toBe(0);
     await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-sim-elapsed", "0");
+
+    // Crossing 18:00 with reduced-motion skips animated bus & transitions cleanly to absent
+    await page.clock.fastForward(6000);
+    await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-bus-girl-state", "absent");
+    await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-bus-phase", "inactive");
   });
 
-  test("triggers live 17:59 -> 18:00 bus arrival/departure and initializes absent when reloaded after 18:00", async ({
+  test("preserves camera position, zoom, and simulation state across automatic Day -> Dusk lighting transition", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.clock.install({ time: new Date("2026-05-10T16:59:55Z") });
+    await page.goto("/?art=hd&fixture=high-activity&focus=cafe&tz=UTC");
+    await waitForHdReady(page);
+
+    await expect(page.getByTestId("alley-experience")).toHaveAttribute("data-lighting", "day");
+    const zoomBefore = await page.getByTestId("alley-canvas").getAttribute("data-zoom");
+    const centerBefore = await page.getByTestId("alley-canvas").getAttribute("data-center-x");
+    const elapsedBefore = Number(await page.getByTestId("alley-canvas").getAttribute("data-sim-elapsed"));
+
+    await page.clock.fastForward(6000);
+    await expect(page.getByTestId("alley-experience")).toHaveAttribute("data-lighting", "dusk");
+    await expect(page.getByTestId("local-time-badge")).toHaveText("17h · Dusk");
+
+    expect(await page.getByTestId("alley-canvas").getAttribute("data-zoom")).toBe(zoomBefore);
+    expect(await page.getByTestId("alley-canvas").getAttribute("data-center-x")).toBe(centerBefore);
+    expect(Number(await page.getByTestId("alley-canvas").getAttribute("data-sim-elapsed"))).toBeGreaterThanOrEqual(
+      elapsedBefore,
+    );
+  });
+
+  test("runs complete live 17:59 -> 18:00 bus arrival/boarding/doors_closing/departure and prevents replay on reload or timezone switch", async ({
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -142,22 +200,97 @@ test.describe("GitHem Phase 2.1B - Expanded HD Vietnamese Neighborhood (?art=hd)
     await page.goto("/?art=hd&fixture=high-activity&focus=busstop&tz=UTC");
     await waitForHdReady(page);
 
-    await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-bus-girl-state", "waiting");
-    await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-bus-phase", "inactive");
+    const canvas = page.getByTestId("alley-canvas");
+    await expect(canvas).toHaveAttribute("data-bus-girl-state", "waiting");
+    await expect(canvas).toHaveAttribute("data-bus-phase", "inactive");
 
-    // Advance across 18:00 boundary -> bus arrives automatically!
+    // 1. Cross into 18:00 -> bus arrives with closed doors
     await page.clock.fastForward(6000);
-    await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-bus-phase", "bus_arriving");
+    await expect(canvas).toHaveAttribute("data-bus-phase", "bus_arriving");
+    await expect(canvas).toHaveAttribute("data-bus-doors", "closed");
     await expect(page.getByTestId("local-time-badge")).toHaveText("18h · Dusk");
 
-    // Reload directly at 19:00 -> girl absent immediately with NO replay!
+    // 2. Step until bus stops -> doors open, girl rises & walks to front door
+    let sawOpenBoarding = false;
+    let sawDoorsClosing = false;
+    let sawDeparting = false;
+    for (let i = 0; i < 240; i++) {
+      await page.clock.runFor(60);
+      const phase = await canvas.getAttribute("data-bus-phase");
+      const doors = await canvas.getAttribute("data-bus-doors");
+      if (phase === "boarding" && doors === "open") sawOpenBoarding = true;
+      if (phase === "doors_closing" && doors === "closed") sawDoorsClosing = true;
+      if (phase === "bus_departing" && doors === "closed") sawDeparting = true;
+      if (sawDeparting && phase === "inactive") break;
+    }
+    expect(sawOpenBoarding).toBe(true);
+    expect(sawDoorsClosing).toBe(true);
+    expect(sawDeparting).toBe(true);
+    await expect(canvas).toHaveAttribute("data-bus-girl-state", "absent");
+    await expect(canvas).toHaveAttribute("data-bus-phase", "inactive");
+
+    // 3. Reload directly at 19:00 -> girl absent immediately with NO replay
     await page.goto("/?art=hd&freezeClock=1&fixture=high-activity&focus=busstop&time=2026-05-10T19:00:00Z&tz=UTC");
     await waitForHdReady(page);
-    await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-bus-girl-state", "absent");
-    await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-bus-phase", "inactive");
+    await expect(canvas).toHaveAttribute("data-bus-girl-state", "absent");
+    await expect(canvas).toHaveAttribute("data-bus-phase", "inactive");
+
+    // 4. Manual timezone change landing on 18:00 (2026-05-10T11:00:00Z in Asia/Ho_Chi_Minh = 18:00) -> no false bus replay
+    await page.goto("/?art=hd&fixture=high-activity&focus=busstop&time=2026-05-10T11:00:00Z&tz=UTC");
+    await waitForHdReady(page);
+    await expect(canvas).toHaveAttribute("data-bus-girl-state", "waiting");
+    await page.getByTestId("info-panel-btn").click();
+    await page.getByTestId("timezone-select").selectOption("Asia/Ho_Chi_Minh");
+    await expect(page.getByTestId("local-time-badge")).toHaveText("18h · Dusk");
+    await expect(canvas).toHaveAttribute("data-bus-girl-state", "absent");
+    await expect(canvas).toHaveAttribute("data-bus-phase", "inactive");
   });
 
-  test("supports Spots landmark jumps, Focus Mode, live GitHub ?user=, and mobile zero overflow", async ({
+  test("renders deterministically identical canvas output for identical pinned date, fixture, and lighting", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1366, height: 768 });
+    const url = "/?art=hd&freezeClock=1&fixture=medium-activity&focus=cafe&time=2026-05-10T17:30:00Z&tz=UTC";
+    await page.goto(url);
+    await waitForHdReady(page);
+    const bufA = await captureCanvasBuffer(page);
+
+    await page.goto(url);
+    await waitForHdReady(page);
+    const bufB = await captureCanvasBuffer(page);
+
+    expect(Buffer.compare(bufA, bufB)).toBe(0);
+  });
+
+  test("renders non-flat fullscreen Fit sky and foreground extensions across all 4 lighting periods", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto("/?art=hd&freezeClock=1&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC");
+    await waitForHdReady(page);
+    await page.getByTestId("camera-fit").click();
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+    // Verify top sky band (0..160) & bottom foreground apron (600..768) have rich multi-tone pixels (zero flat letterbox)
+    const colorCounts = await page.getByTestId("alley-canvas").evaluate((el: HTMLCanvasElement) => {
+      const ctx = el.getContext("2d")!;
+      const countUnique = (y0: number, h: number) => {
+        const data = ctx.getImageData(0, y0, el.width, h).data;
+        const set = new Set<number>();
+        for (let i = 0; i < data.length; i += 16) {
+          set.add((data[i]! << 16) | (data[i + 1]! << 8) | data[i + 2]!);
+        }
+        return set.size;
+      };
+      return { sky: countUnique(0, 140), fg: countUnique(620, 140) };
+    });
+    expect(colorCounts.sky).toBeGreaterThan(3);
+    expect(colorCounts.fg).toBeGreaterThan(3);
+  });
+
+  test("supports Spots landmark jumps, Focus Mode, camera zoom, live GitHub ?user=, and mobile zero overflow", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1366, height: 768 });
@@ -170,6 +303,12 @@ test.describe("GitHem Phase 2.1B - Expanded HD Vietnamese Neighborhood (?art=hd)
     await page.getByTestId("hd-spot-hcmute").click();
     await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-center-x", "2008.0");
 
+    // Focus Mode toggles cleanly via keyboard
+    await page.keyboard.press("f");
+    await expect(page.getByTestId("alley-experience")).toHaveAttribute("data-focus-mode", "true");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("alley-experience")).toHaveAttribute("data-focus-mode", "false");
+
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto("/?art=hd&freezeClock=1&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC");
     await waitForHdReady(page);
@@ -180,7 +319,7 @@ test.describe("GitHem Phase 2.1B - Expanded HD Vietnamese Neighborhood (?art=hd)
     expect(overflow.scrollW).toBeLessThanOrEqual(overflow.innerW);
   });
 
-  test("exports full Phase 2.1B visual review screenshot suite when GITHEM_SAVE_HD_PREVIEWS=1", async ({
+  test("exports full Phase 2.1B.1 visual review screenshot suite when GITHEM_SAVE_HD_PREVIEWS=1", async ({
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -235,23 +374,54 @@ test.describe("GitHem Phase 2.1B - Expanded HD Vietnamese Neighborhood (?art=hd)
       await save(file);
     }
 
+    // Maximum zoom inspection on Cà Phê Hẻm
+    await page.goto("/?art=hd&freezeClock=1&tz=UTC&fixture=high-activity&focus=cafe&time=2026-05-10T17:30:00Z");
+    await waitForHdReady(page);
+    for (let i = 0; i < 6; i++) {
+      await page.getByTestId("camera-zoom-in").click();
+    }
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await save("13-maxzoom-cafe.png");
+
     // Mobile portrait view (375x812)
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto("/?art=hd&freezeClock=1&tz=UTC&fixture=high-activity&time=2026-05-10T17:30:00Z");
     await waitForHdReady(page);
     await save("09-mobile-cafe.png");
 
-    // Live bus arrival/boarding shot captured at 18:00 transition!
+    // Live bus sequence frames captured at 18:00 transition (arrival -> open-door boarding -> closed-door departing)!
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.clock.install({ time: new Date("2026-05-10T17:59:55Z") });
     await page.goto("/?art=hd&fixture=high-activity&focus=busstop&tz=UTC");
     await waitForHdReady(page);
+    const canvas = page.getByTestId("alley-canvas");
     await page.clock.fastForward(5800);
-    await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-bus-phase", "bus_arriving");
-    for (let i = 0; i < 65; i++) {
+    await expect(canvas).toHaveAttribute("data-bus-phase", "bus_arriving");
+    for (let i = 0; i < 45; i++) {
       await page.clock.runFor(45);
     }
     await save("10-bus-arrival-18h.png");
+
+    for (let i = 0; i < 120; i++) {
+      await page.clock.runFor(45);
+      const phase = await canvas.getAttribute("data-bus-phase");
+      const girl = await canvas.getAttribute("data-bus-girl-state");
+      if (phase === "boarding" && girl === "boarding") break;
+    }
+    // Step ~10 more frames so girl is clearly walking midway between bench & open front door
+    for (let i = 0; i < 14; i++) {
+      await page.clock.runFor(45);
+    }
+    await save("11-bus-boarding-18h.png");
+
+    for (let i = 0; i < 140; i++) {
+      await page.clock.runFor(45);
+      if ((await canvas.getAttribute("data-bus-phase")) === "bus_departing") break;
+    }
+    for (let i = 0; i < 16; i++) {
+      await page.clock.runFor(45);
+    }
+    await save("12-bus-departing-18h.png");
   });
 });

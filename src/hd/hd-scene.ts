@@ -104,16 +104,30 @@ export function validateHdTrafficClearance(
   return { valid: issues.length === 0, issues };
 }
 
+export interface HdSeatSlot {
+  id: string;
+  tableId: string;
+  side: "left" | "right";
+  x: number;
+  y: number;
+  stoolSpriteId: "hd_stool_red" | "hd_stool_blue";
+  occupied: boolean;
+  occupantSpriteId?: "hd_customer_student_sit" | "hd_customer_hoodie_sit";
+  facing: "left" | "right";
+}
+
+export const HD_WALKER_LANE_Y = { west: 642, east: 648 } as const;
+
 export const HD_TABLE_SLOTS: readonly HdTableSlot[] = [
-  { id: "hd_tbl_1", x: 520, y: 634, leftSeatX: 468, rightSeatX: 572, seatY: 636 },
-  { id: "hd_tbl_2", x: 690, y: 638, leftSeatX: 638, rightSeatX: 742, seatY: 640 },
-  { id: "hd_tbl_3", x: 856, y: 634, leftSeatX: 804, rightSeatX: 908, seatY: 636 },
+  { id: "hd_tbl_1", x: 520, y: 614, leftSeatX: 468, rightSeatX: 572, seatY: 616 },
+  { id: "hd_tbl_2", x: 690, y: 616, leftSeatX: 638, rightSeatX: 742, seatY: 618 },
+  { id: "hd_tbl_3", x: 856, y: 614, leftSeatX: 804, rightSeatX: 908, seatY: 616 },
 ] as const;
 
 export const HD_CAFE_CENTER_X = 720;
-export const HD_COUNTER_POS = { x: 676, y: 582 };
-export const HD_BARISTA_POS = { x: 676, y: 562 };
-export const HD_BANHMI_POS = { x: 968, y: 582 };
+export const HD_COUNTER_POS = { x: 685, y: 538 };
+export const HD_BARISTA_POS = { x: 682, y: 534 };
+export const HD_BANHMI_POS = { x: 978, y: 584 };
 export const HD_POLE_POS = { x: 1126, y: 586 };
 
 export interface HdSceneModel {
@@ -128,6 +142,7 @@ export interface HdSceneModel {
   moodCaption: string;
   moodVietnamese: string;
   activeTableIds: string[];
+  seats: HdSeatSlot[];
   wires: OverheadWire[];
   entities: HdSceneEntity[];
   lights: HdLightSource[];
@@ -281,15 +296,15 @@ export function buildHdCafeScene(
       layerOrder: 1,
     },
 
-    // Curbside parked vehicles
+    // Curbside parked vehicles (along townhouse walls above pedestrian promenade)
     {
       id: "hd_veh_parked_bike",
       spriteId: "hd_parked_bicycle",
       category: "vehicle",
       renderPass: "ySorted",
-      x: 1188,
-      y: 654,
-      sortY: 654,
+      x: 1228,
+      y: 600,
+      sortY: 600,
       layerOrder: 1,
       flipX: true,
     },
@@ -318,6 +333,7 @@ export function buildHdCafeScene(
   ];
 
   const activeTableIds: string[] = [];
+  const seats: HdSeatSlot[] = [];
 
   if (tier === "quiet") {
     entities.push(
@@ -353,16 +369,16 @@ export function buildHdCafeScene(
       },
     );
   } else {
-    // Open Cà Phê Hẻm counter, menu board, standing fan, coffee steam & Bánh Mì cart
+    // Open Cà Phê Hẻm single architectural counter occlusion mask, menu board, standing fan, coffee steam & Bánh Mì cart
     entities.push(
       {
         id: "hd_prop_cafe_counter",
-        spriteId: "hd_cafe_counter",
+        spriteId: "hd_cafe_counter_front",
         category: "prop",
         renderPass: "ySorted",
         x: HD_COUNTER_POS.x,
         y: HD_COUNTER_POS.y,
-        sortY: HD_COUNTER_POS.y,
+        sortY: 540,
         layerOrder: 1,
       },
       {
@@ -370,9 +386,9 @@ export function buildHdCafeScene(
         spriteId: "hd_coffee_steam",
         category: "fx",
         renderPass: "ySorted",
-        x: 656,
-        y: 526,
-        sortY: 584,
+        x: 696,
+        y: 478,
+        sortY: 542,
         layerOrder: 2,
       },
       {
@@ -380,9 +396,9 @@ export function buildHdCafeScene(
         spriteId: "hd_chalkboard_menu",
         category: "prop",
         renderPass: "ySorted",
-        x: 882,
-        y: 604,
-        sortY: 604,
+        x: 516,
+        y: 594,
+        sortY: 594,
         layerOrder: 0,
       },
       {
@@ -390,9 +406,9 @@ export function buildHdCafeScene(
         spriteId: "hd_standing_fan",
         category: "prop",
         renderPass: "ySorted",
-        x: 786,
-        y: 588,
-        sortY: 588,
+        x: 792,
+        y: 586,
+        sortY: 586,
         layerOrder: 0,
         staticFrame: tier === "unavailable" ? 0 : undefined,
       },
@@ -411,9 +427,9 @@ export function buildHdCafeScene(
         spriteId: "hd_parked_scooter",
         category: "vehicle",
         renderPass: "ySorted",
-        x: rng.next() > 0.5 ? 296 : 332,
-        y: 654,
-        sortY: 654,
+        x: rng.next() > 0.5 ? 268 : 292,
+        y: 600,
+        sortY: 600,
         layerOrder: 1,
       },
     );
@@ -427,6 +443,15 @@ export function buildHdCafeScene(
             ? 2
             : 3;
 
+    const seatedGoal =
+      tier === "unavailable"
+        ? 0
+        : tier === "low"
+          ? 1
+          : tier === "medium"
+            ? 3
+            : 6;
+
     const chosenTables =
       tableCount === 1
         ? [HD_TABLE_SLOTS[1]!]
@@ -434,41 +459,74 @@ export function buildHdCafeScene(
           ? [HD_TABLE_SLOTS[0]!, HD_TABLE_SLOTS[2]!]
           : [...HD_TABLE_SLOTS];
 
+    let assignedSeats = 0;
     for (let i = 0; i < chosenTables.length; i++) {
       const slot = chosenTables[i]!;
       activeTableIds.push(slot.id);
-      entities.push(
-        {
-          id: `${slot.id}_table`,
-          spriteId: "hd_steel_table",
-          category: "prop",
-          renderPass: "ySorted",
-          x: slot.x,
-          y: slot.y,
-          sortY: slot.y,
-          layerOrder: 0,
-        },
-        {
-          id: `${slot.id}_stool_l`,
-          spriteId: i % 2 === 0 ? "hd_stool_red" : "hd_stool_blue",
-          category: "prop",
-          renderPass: "ySorted",
-          x: slot.leftSeatX,
-          y: slot.seatY,
-          sortY: slot.seatY - 2,
-          layerOrder: 0,
-        },
-        {
-          id: `${slot.id}_stool_r`,
-          spriteId: i % 2 === 0 ? "hd_stool_blue" : "hd_stool_red",
-          category: "prop",
-          renderPass: "ySorted",
-          x: slot.rightSeatX,
-          y: slot.seatY,
-          sortY: slot.seatY - 2,
-          layerOrder: 0,
-        },
-      );
+      entities.push({
+        id: `${slot.id}_table`,
+        spriteId: "hd_steel_table",
+        category: "prop",
+        renderPass: "ySorted",
+        x: slot.x,
+        y: slot.y,
+        sortY: slot.y,
+        layerOrder: 0,
+      });
+
+      const leftOccupied = assignedSeats < seatedGoal;
+      if (leftOccupied) assignedSeats++;
+      const leftSeat: HdSeatSlot = {
+        id: `${slot.id}_seat_l`,
+        tableId: slot.id,
+        side: "left",
+        x: slot.leftSeatX,
+        y: slot.seatY,
+        stoolSpriteId: i % 2 === 0 ? "hd_stool_red" : "hd_stool_blue",
+        occupied: leftOccupied,
+        occupantSpriteId: leftOccupied
+          ? i % 2 === 0
+            ? "hd_customer_student_sit"
+            : "hd_customer_hoodie_sit"
+          : undefined,
+        facing: "right",
+      };
+      seats.push(leftSeat);
+
+      const rightOccupied = assignedSeats < seatedGoal;
+      if (rightOccupied) assignedSeats++;
+      const rightSeat: HdSeatSlot = {
+        id: `${slot.id}_seat_r`,
+        tableId: slot.id,
+        side: "right",
+        x: slot.rightSeatX,
+        y: slot.seatY,
+        stoolSpriteId: i % 2 === 0 ? "hd_stool_blue" : "hd_stool_red",
+        occupied: rightOccupied,
+        occupantSpriteId: rightOccupied
+          ? i % 2 === 0
+            ? "hd_customer_hoodie_sit"
+            : "hd_customer_student_sit"
+          : undefined,
+        facing: "left",
+      };
+      seats.push(rightSeat);
+
+      // Emit standalone stool prop ONLY when seat is unoccupied; occupied seats own their baked stool
+      for (const seat of [leftSeat, rightSeat]) {
+        if (!seat.occupied) {
+          entities.push({
+            id: `${seat.id}_stool`,
+            spriteId: seat.stoolSpriteId,
+            category: "prop",
+            renderPass: "ySorted",
+            x: seat.x,
+            y: seat.y,
+            sortY: seat.y - 2,
+            layerOrder: 0,
+          });
+        }
+      }
     }
 
     if (hasLongStreak) {
@@ -605,6 +663,7 @@ export function buildHdCafeScene(
     moodCaption: classification.summaryLabel,
     moodVietnamese: classification.moodVietnamese,
     activeTableIds,
+    seats,
     wires: buildOverheadWires(),
     entities: sortHdEntities(entities),
     lights,

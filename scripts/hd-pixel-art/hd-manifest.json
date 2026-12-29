@@ -1,7 +1,7 @@
 {
   "worldWidth": 1440,
   "worldHeight": 810,
-  "totalBytes": 1042757,
+  "totalBytes": 1053924,
   "sheets": {
     "hdSkyline": {
       "id": "hdSkyline",
@@ -15,25 +15,25 @@
       "id": "hdCafeArch",
       "url": "/assets/hd-v1/hd-cafe-arch-sheet.png",
       "fileName": "hd-cafe-arch-sheet.png",
-      "width": 764,
+      "width": 914,
       "height": 556,
-      "bytes": 261617
+      "bytes": 274117
     },
     "hdProps": {
       "id": "hdProps",
       "url": "/assets/hd-v1/hd-props-sheet.png",
       "fileName": "hd-props-sheet.png",
-      "width": 938,
+      "width": 958,
       "height": 308,
-      "bytes": 86026
+      "bytes": 77655
     },
     "hdCharacters": {
       "id": "hdCharacters",
       "url": "/assets/hd-v1/hd-characters-sheet.png",
       "fileName": "hd-characters-sheet.png",
-      "width": 852,
+      "width": 920,
       "height": 206,
-      "bytes": 74469
+      "bytes": 81507
     },
     "hdGroundFg": {
       "id": "hdGroundFg",
@@ -95,26 +95,20 @@
       "anchorX": 188,
       "anchorY": 548
     },
-    "hd_cafe_counter": {
-      "id": "hd_cafe_counter",
-      "sheet": "hdProps",
-      "x": 4,
+    "hd_cafe_counter_front": {
+      "id": "hd_cafe_counter_front",
+      "sheet": "hdCafeArch",
+      "x": 764,
       "y": 4,
-      "w": 92,
-      "h": 82,
-      "anchorX": 46,
-      "anchorY": 80,
-      "footprint": {
-        "w": 84,
-        "h": 18,
-        "offsetX": -42,
-        "offsetY": -16
-      }
+      "w": 146,
+      "h": 54,
+      "anchorX": 73,
+      "anchorY": 54
     },
     "hd_chalkboard_menu": {
       "id": "hd_chalkboard_menu",
       "sheet": "hdProps",
-      "x": 100,
+      "x": 4,
       "y": 4,
       "w": 52,
       "h": 70,
@@ -130,7 +124,7 @@
     "hd_steel_table": {
       "id": "hd_steel_table",
       "sheet": "hdProps",
-      "x": 156,
+      "x": 60,
       "y": 4,
       "w": 72,
       "h": 66,
@@ -146,7 +140,7 @@
     "hd_banhmi_cart_open": {
       "id": "hd_banhmi_cart_open",
       "sheet": "hdProps",
-      "x": 232,
+      "x": 136,
       "y": 4,
       "w": 72,
       "h": 106,
@@ -162,7 +156,7 @@
     "hd_banhmi_cart_closed": {
       "id": "hd_banhmi_cart_closed",
       "sheet": "hdProps",
-      "x": 308,
+      "x": 212,
       "y": 4,
       "w": 72,
       "h": 106,
@@ -178,7 +172,7 @@
     "hd_stool_red": {
       "id": "hd_stool_red",
       "sheet": "hdProps",
-      "x": 384,
+      "x": 288,
       "y": 4,
       "w": 30,
       "h": 32,
@@ -188,7 +182,7 @@
     "hd_stool_blue": {
       "id": "hd_stool_blue",
       "sheet": "hdProps",
-      "x": 418,
+      "x": 322,
       "y": 4,
       "w": 30,
       "h": 32,
@@ -198,7 +192,7 @@
     "hd_stool_stack": {
       "id": "hd_stool_stack",
       "sheet": "hdProps",
-      "x": 452,
+      "x": 356,
       "y": 4,
       "w": 38,
       "h": 58,
@@ -214,7 +208,7 @@
     "hd_standing_fan": {
       "id": "hd_standing_fan",
       "sheet": "hdProps",
-      "x": 494,
+      "x": 398,
       "y": 4,
       "w": 38,
       "h": 64,
@@ -230,7 +224,7 @@
     "hd_utility_pole": {
       "id": "hd_utility_pole",
       "sheet": "hdProps",
-      "x": 574,
+      "x": 478,
       "y": 4,
       "w": 94,
       "h": 256,
@@ -246,7 +240,7 @@
     "hd_potted_plant": {
       "id": "hd_potted_plant",
       "sheet": "hdProps",
-      "x": 672,
+      "x": 576,
       "y": 4,
       "w": 62,
       "h": 70,
@@ -256,7 +250,7 @@
     "hd_parked_scooter": {
       "id": "hd_parked_scooter",
       "sheet": "hdProps",
-      "x": 738,
+      "x": 642,
       "y": 4,
       "w": 94,
       "h": 67,
@@ -272,7 +266,7 @@
     "hd_parked_bicycle": {
       "id": "hd_parked_bicycle",
       "sheet": "hdProps",
-      "x": 836,
+      "x": 740,
       "y": 4,
       "w": 98,
       "h": 63,
@@ -288,8 +282,8 @@
     "hd_sleeping_dog": {
       "id": "hd_sleeping_dog",
       "sheet": "hdProps",
-      "x": 4,
-      "y": 264,
+      "x": 842,
+      "y": 4,
       "w": 56,
       "h": 24,
       "anchorX": 28,
@@ -304,15 +298,15 @@
     "hd_calico_cat": {
       "id": "hd_calico_cat",
       "sheet": "hdProps",
-      "x": 120,
+      "x": 4,
       "y": 264,
       "w": 42,
       "h": 40,
       "anchorX": 21,
       "anchorY": 38,
       "animation": {
-        "frames": 2,
-        "frameDurationMs": 480,
+        "frames": 4,
+        "frameDurationMs": 220,
         "frameStrideX": 42,
         "frameStrideY": 0
       }
@@ -320,7 +314,7 @@
     "hd_coffee_steam": {
       "id": "hd_coffee_steam",
       "sheet": "hdProps",
-      "x": 208,
+      "x": 176,
       "y": 264,
       "w": 24,
       "h": 40,
@@ -343,8 +337,8 @@
       "anchorX": 23,
       "anchorY": 92,
       "animation": {
-        "frames": 2,
-        "frameDurationMs": 680,
+        "frames": 4,
+        "frameDurationMs": 300,
         "frameStrideX": 46,
         "frameStrideY": 0
       }
@@ -352,15 +346,15 @@
     "hd_barista_wipe": {
       "id": "hd_barista_wipe",
       "sheet": "hdCharacters",
-      "x": 100,
+      "x": 192,
       "y": 4,
       "w": 40,
       "h": 94,
       "anchorX": 20,
       "anchorY": 92,
       "animation": {
-        "frames": 2,
-        "frameDurationMs": 900,
+        "frames": 4,
+        "frameDurationMs": 320,
         "frameStrideX": 40,
         "frameStrideY": 0
       }
@@ -368,15 +362,15 @@
     "hd_customer_student_sit": {
       "id": "hd_customer_student_sit",
       "sheet": "hdCharacters",
-      "x": 184,
+      "x": 356,
       "y": 4,
       "w": 50,
       "h": 84,
       "anchorX": 25,
       "anchorY": 82,
       "animation": {
-        "frames": 2,
-        "frameDurationMs": 1200,
+        "frames": 4,
+        "frameDurationMs": 480,
         "frameStrideX": 50,
         "frameStrideY": 0
       }
@@ -384,15 +378,15 @@
     "hd_customer_hoodie_sit": {
       "id": "hd_customer_hoodie_sit",
       "sheet": "hdCharacters",
-      "x": 288,
+      "x": 560,
       "y": 4,
       "w": 54,
       "h": 84,
       "anchorX": 27,
       "anchorY": 82,
       "animation": {
-        "frames": 2,
-        "frameDurationMs": 1100,
+        "frames": 4,
+        "frameDurationMs": 520,
         "frameStrideX": 54,
         "frameStrideY": 0
       }
@@ -400,15 +394,15 @@
     "hd_student_girl_idle": {
       "id": "hd_student_girl_idle",
       "sheet": "hdCharacters",
-      "x": 400,
+      "x": 780,
       "y": 4,
       "w": 34,
       "h": 96,
       "anchorX": 17,
       "anchorY": 94,
       "animation": {
-        "frames": 2,
-        "frameDurationMs": 1300,
+        "frames": 4,
+        "frameDurationMs": 620,
         "frameStrideX": 34,
         "frameStrideY": 0
       }
@@ -416,15 +410,15 @@
     "hd_student_boy_walk": {
       "id": "hd_student_boy_walk",
       "sheet": "hdCharacters",
-      "x": 472,
-      "y": 4,
+      "x": 4,
+      "y": 104,
       "w": 44,
       "h": 96,
       "anchorX": 22,
       "anchorY": 94,
       "animation": {
-        "frames": 2,
-        "frameDurationMs": 240,
+        "frames": 4,
+        "frameDurationMs": 170,
         "frameStrideX": 44,
         "frameStrideY": 0
       }
@@ -432,15 +426,15 @@
     "hd_pedestrian_walk": {
       "id": "hd_pedestrian_walk",
       "sheet": "hdCharacters",
-      "x": 564,
-      "y": 4,
+      "x": 184,
+      "y": 104,
       "w": 44,
       "h": 96,
       "anchorX": 22,
       "anchorY": 94,
       "animation": {
-        "frames": 2,
-        "frameDurationMs": 280,
+        "frames": 4,
+        "frameDurationMs": 170,
         "frameStrideX": 44,
         "frameStrideY": 0
       }
@@ -448,15 +442,15 @@
     "hd_rider_scooter": {
       "id": "hd_rider_scooter",
       "sheet": "hdCharacters",
-      "x": 656,
-      "y": 4,
+      "x": 364,
+      "y": 104,
       "w": 96,
       "h": 96,
       "anchorX": 48,
       "anchorY": 93,
       "animation": {
         "frames": 2,
-        "frameDurationMs": 180,
+        "frameDurationMs": 160,
         "frameStrideX": 96,
         "frameStrideY": 0
       }
@@ -464,7 +458,7 @@
     "hd_rider_delivery": {
       "id": "hd_rider_delivery",
       "sheet": "hdCharacters",
-      "x": 4,
+      "x": 560,
       "y": 104,
       "w": 96,
       "h": 98,
@@ -472,7 +466,7 @@
       "anchorY": 95,
       "animation": {
         "frames": 2,
-        "frameDurationMs": 180,
+        "frameDurationMs": 160,
         "frameStrideX": 96,
         "frameStrideY": 0
       }

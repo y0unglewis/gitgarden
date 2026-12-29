@@ -104,7 +104,7 @@ export function createDefaultCamera(
   return clampCamera(
     {
       zoom: targetZoom,
-      centerX: DEFAULT_CAFE_FOCUS_X,
+      centerX: worldW > 960 ? worldW / 2 : DEFAULT_CAFE_FOCUS_X,
       centerY: worldH / 2,
       isFitMode: Math.abs(targetZoom - fitZoom) < 0.005,
     },

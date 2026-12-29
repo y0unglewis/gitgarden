@@ -1,6 +1,11 @@
 import type { LightingMode, OverheadWire } from "@/engine/scene-types";
 import { computeDrawRect, type CameraState } from "@/renderer/camera";
-import { renderHdLightingPass, renderHdSky } from "./hd-lighting";
+import {
+  renderHdLightingPass,
+  renderHdLightMap,
+  renderHdSky,
+  renderHdStaticGroundLighting,
+} from "./hd-lighting";
 import type { LoadedHdAtlas } from "./hd-loader";
 import {
   getHdSpriteMeta,
@@ -184,6 +189,7 @@ function drawStaticHdBase(
   ctx.fillRect(0, 540, HD_WORLD_WIDTH, HD_BUILDING_LINE_Y - 540);
 
   drawTiledGround(ctx, atlas);
+  renderHdStaticGroundLighting(ctx, scene.lightingMode);
 
   for (const entity of scene.entities) {
     if (entity.renderPass === "architecture") {
@@ -192,15 +198,27 @@ function drawStaticHdBase(
   }
 }
 
+const WIRES_TOP_Y = 260;
+const WIRES_HEIGHT = 180;
+
 /**
  * Offscreen 1440x810 layer cache for the experimental HD Cà Phê Hẻm prototype.
+ * Caches static base, overhead wires, and local radial lightmap to eliminate per-frame gradient & pixel-loop overhead.
  */
 export class HdWorldRenderCache {
   public readonly staticCanvas: HTMLCanvasElement;
   public readonly frameCanvas: HTMLCanvasElement;
+  public readonly lightMapCanvas: HTMLCanvasElement;
+  public readonly wiresCanvas: HTMLCanvasElement;
   private readonly staticCtx: CanvasRenderingContext2D;
   private readonly frameCtx: CanvasRenderingContext2D;
+  private readonly lightMapCtx: CanvasRenderingContext2D;
+  private readonly wiresCtx: CanvasRenderingContext2D;
   private staticKey = "";
+  private wiresKey = "";
+  private cachedSceneRef: HdSceneModel | null = null;
+  private staticYSorted: HdSceneEntity[] = [];
+  private foregroundEntities: HdSceneEntity[] = [];
 
   constructor() {
     this.staticCanvas = document.createElement("canvas");
@@ -212,6 +230,16 @@ export class HdWorldRenderCache {
     this.frameCanvas.width = HD_WORLD_WIDTH;
     this.frameCanvas.height = HD_WORLD_HEIGHT;
     this.frameCtx = this.frameCanvas.getContext("2d")!;
+
+    this.lightMapCanvas = document.createElement("canvas");
+    this.lightMapCanvas.width = HD_WORLD_WIDTH;
+    this.lightMapCanvas.height = HD_WORLD_HEIGHT;
+    this.lightMapCtx = this.lightMapCanvas.getContext("2d")!;
+
+    this.wiresCanvas = document.createElement("canvas");
+    this.wiresCanvas.width = HD_WORLD_WIDTH;
+    this.wiresCanvas.height = WIRES_HEIGHT;
+    this.wiresCtx = this.wiresCanvas.getContext("2d")!;
   }
 
   public renderFrame(
@@ -221,28 +249,42 @@ export class HdWorldRenderCache {
     reducedMotion: boolean,
     dynamicEntities: readonly HdSceneEntity[] = [],
   ): void {
+    if (this.cachedSceneRef !== scene) {
+      this.staticYSorted = scene.entities.filter((e) => e.renderPass === "ySorted");
+      this.foregroundEntities = scene.entities.filter((e) => e.renderPass === "foreground");
+      this.cachedSceneRef = scene;
+    }
+
     const key = `${scene.seed}|${scene.lightingMode}|${scene.cafeOpen ? "1" : "0"}|${atlas.missing.size}`;
     if (key !== this.staticKey) {
       drawStaticHdBase(this.staticCtx, scene, atlas);
+      renderHdLightMap(this.lightMapCtx, scene);
       this.staticKey = key;
+    }
+
+    const isDark = scene.lightingMode === "night" || scene.lightingMode === "dusk";
+    const wKey = `${scene.seed}|${isDark ? "1" : "0"}`;
+    if (wKey !== this.wiresKey) {
+      this.wiresCtx.clearRect(0, 0, HD_WORLD_WIDTH, WIRES_HEIGHT);
+      this.wiresCtx.save();
+      this.wiresCtx.translate(0, -WIRES_TOP_Y);
+      drawHdWires(this.wiresCtx, scene.wires, isDark);
+      this.wiresCtx.restore();
+      this.wiresKey = wKey;
     }
 
     const ctx = this.frameCtx;
     ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, HD_WORLD_WIDTH, HD_WORLD_HEIGHT);
     ctx.drawImage(this.staticCanvas, 0, 0);
 
-    // Depth-sorted props, barista (behind counter), seated customers, walkers, vehicles, animals
-    const ySorted = sortHdEntities([
-      ...scene.entities.filter((e) => e.renderPass === "ySorted"),
-      ...dynamicEntities.filter((e) => e.renderPass === "ySorted"),
-    ]);
+    // Depth-sorted props, barista (behind single counter), seated customers, walkers, vehicles, animals
+    const ySorted = sortHdEntities([...this.staticYSorted, ...dynamicEntities.filter((e) => e.renderPass === "ySorted")]);
     for (const entity of ySorted) {
       drawHdSprite(ctx, entity, atlas, elapsedMs, reducedMotion);
     }
 
-    // Overhead wires & falling bougainvillea petals
-    drawHdWires(ctx, scene.wires, scene.lightingMode === "night" || scene.lightingMode === "dusk");
+    // Cached overhead wires & falling bougainvillea petals
+    ctx.drawImage(this.wiresCanvas, 0, WIRES_TOP_Y);
     for (const entity of dynamicEntities) {
       if (entity.renderPass === "overhead") {
         drawHdSprite(ctx, entity, atlas, elapsedMs, reducedMotion);
@@ -250,14 +292,12 @@ export class HdWorldRenderCache {
     }
 
     // Foreground tropical foliage corners
-    for (const entity of scene.entities) {
-      if (entity.renderPass === "foreground") {
-        drawHdSprite(ctx, entity, atlas, elapsedMs, reducedMotion);
-      }
+    for (const entity of this.foregroundEntities) {
+      drawHdSprite(ctx, entity, atlas, elapsedMs, reducedMotion);
     }
 
-    // Cinematic 4-period lighting pass (ambient + directional shadow + local pools + wet reflections)
-    renderHdLightingPass(ctx, scene, elapsedMs, reducedMotion);
+    // Cached 4-period lighting pass (ambient + single lightmap screen blit)
+    renderHdLightingPass(ctx, scene, elapsedMs, reducedMotion, this.lightMapCanvas);
   }
 }
 

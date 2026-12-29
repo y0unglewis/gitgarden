@@ -219,28 +219,20 @@ function drawHdLight(
 }
 
 /**
- * Separates ambient color grading, directional shadows, local light pools,
- * and wet-asphalt reflections across Dawn / Day / Dusk / Night.
+ * Renders static architectural wall contact shadows & Day dappled foliage sunlight
+ * into the offscreen static base canvas (once per seed/lightingMode change).
  */
-export function renderHdLightingPass(
+export function renderHdStaticGroundLighting(
   ctx: CanvasRenderingContext2D,
-  scene: HdSceneModel,
-  elapsedMs: number,
-  reducedMotion: boolean,
+  lightingMode: LightingMode,
 ): void {
-  const shimmer = reducedMotion ? 0 : Math.sin(elapsedMs / 850) > 0.35 ? 0.045 : 0;
-
   // Architectural contact shadow & awning cast shadow across the terrazzo sidewalk
   ctx.save();
   ctx.fillStyle = "rgba(42, 28, 48, 0.22)";
   ctx.fillRect(0, HD_BUILDING_LINE_Y, HD_WORLD_WIDTH, 10);
   ctx.fillStyle = "rgba(42, 28, 48, 0.11)";
   ctx.fillRect(0, HD_BUILDING_LINE_Y + 10, HD_WORLD_WIDTH, 14);
-  ctx.restore();
-
-  if (scene.lightingMode === "day") {
-    // Soft dappled foliage sunlight patches on sidewalk & subtle warm highlight wash
-    ctx.save();
+  if (lightingMode === "day") {
     ctx.fillStyle = "rgba(255, 246, 214, 0.14)";
     ctx.fillRect(490, 594, 48, 12);
     ctx.fillRect(584, 616, 62, 10);
@@ -248,9 +240,79 @@ export function renderHdLightingPass(
     ctx.fillRect(942, 624, 42, 10);
     ctx.fillStyle = "rgba(255, 242, 212, 0.04)";
     ctx.fillRect(0, 0, HD_WORLD_WIDTH, HD_WORLD_HEIGHT);
+  }
+  ctx.restore();
+}
+
+/**
+ * Bakes all local light gradients & wet-asphalt reflection streaks for the active
+ * lighting mode into an opaque-black offscreen lightmap suitable for a single `screen` blit.
+ */
+export function renderHdLightMap(ctx: CanvasRenderingContext2D, scene: HdSceneModel): void {
+  ctx.save();
+  ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = "#000000";
+  ctx.fillRect(0, 0, HD_WORLD_WIDTH, HD_WORLD_HEIGHT);
+
+  if (scene.lightingMode === "day") {
     ctx.restore();
     return;
   }
+
+  ctx.globalCompositeOperation = "screen";
+  for (const light of scene.lights) {
+    if (scene.lightingMode === "dawn") {
+      if (light.kind === "road_reflection") continue;
+      drawHdLight(ctx, light, 0, 0.36);
+    } else if (scene.lightingMode === "dusk") {
+      drawHdLight(ctx, light, 0, light.kind === "road_reflection" ? 0.92 : 0.78);
+    } else {
+      drawHdLight(ctx, light, 0, 1.0);
+    }
+  }
+  ctx.restore();
+}
+
+/**
+ * Separates ambient color grading, directional shadows, local light pools,
+ * and wet-asphalt reflections across Dawn / Day / Dusk / Night.
+ * When `lightMapCanvas` is supplied, replaces per-frame radial gradients with one GPU-friendly blit.
+ */
+export function renderHdLightingPass(
+  ctx: CanvasRenderingContext2D,
+  scene: HdSceneModel,
+  elapsedMs: number,
+  reducedMotion: boolean,
+  lightMapCanvas?: HTMLCanvasElement,
+): void {
+  if (scene.lightingMode === "day") {
+    if (!lightMapCanvas) {
+      // Fallback path when static ground lighting was not pre-baked into staticCanvas
+      renderHdStaticGroundLighting(ctx, "day");
+    }
+    return;
+  }
+
+  if (!lightMapCanvas) {
+    renderHdStaticGroundLighting(ctx, scene.lightingMode);
+  }
+
+  const shimmer = reducedMotion ? 0 : Math.sin(elapsedMs / 850) > 0.35 ? 0.045 : 0;
+  const lightMapAlpha = reducedMotion ? 1 : Math.sin(elapsedMs / 850) > 0.35 ? 1.0 : 0.94;
+
+  const drawLights = (scaleFor: (light: HdLightSource) => number) => {
+    if (lightMapCanvas) {
+      ctx.globalAlpha = lightMapAlpha;
+      ctx.drawImage(lightMapCanvas, 0, 0);
+      ctx.globalAlpha = 1;
+      return;
+    }
+    for (const light of scene.lights) {
+      const s = scaleFor(light);
+      if (s <= 0) continue;
+      drawHdLight(ctx, light, shimmer, s);
+    }
+  };
 
   if (scene.lightingMode === "dawn") {
     ctx.save();
@@ -264,10 +326,7 @@ export function renderHdLightingPass(
     ctx.fillStyle = "rgba(248, 198, 152, 0.09)";
     ctx.fillRect(0, 0, HD_WORLD_WIDTH, HD_WORLD_HEIGHT);
     ctx.globalCompositeOperation = "screen";
-    for (const light of scene.lights) {
-      if (light.kind === "road_reflection") continue;
-      drawHdLight(ctx, light, shimmer, 0.36);
-    }
+    drawLights((l) => (l.kind === "road_reflection" ? 0 : 0.36));
     ctx.restore();
     return;
   }
@@ -285,9 +344,7 @@ export function renderHdLightingPass(
     ctx.fillStyle = "rgba(208, 114, 96, 0.12)";
     ctx.fillRect(0, 0, HD_WORLD_WIDTH, HD_WORLD_HEIGHT);
     ctx.globalCompositeOperation = "screen";
-    for (const light of scene.lights) {
-      drawHdLight(ctx, light, shimmer, light.kind === "road_reflection" ? 0.92 : 0.78);
-    }
+    drawLights((l) => (l.kind === "road_reflection" ? 0.92 : 0.78));
     ctx.restore();
     return;
   }
@@ -304,8 +361,6 @@ export function renderHdLightingPass(
   ctx.fillStyle = "rgba(18, 28, 56, 0.2)";
   ctx.fillRect(0, 0, HD_WORLD_WIDTH, HD_WORLD_HEIGHT);
   ctx.globalCompositeOperation = "screen";
-  for (const light of scene.lights) {
-    drawHdLight(ctx, light, shimmer, 1.0);
-  }
+  drawLights(() => 1.0);
   ctx.restore();
 }

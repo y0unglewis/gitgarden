@@ -51,6 +51,7 @@ export function AlleyViewport({
   const viewportRef = useRef({ width: viewportW, height: viewportH });
   const sceneRef = useRef<AlleySceneModel>(scene);
   const simRef = useRef<{ seed: number; state: SimulationState } | null>(null);
+  const renderCountRef = useRef(0);
   const hoveredSpotRef = useRef<InteractiveSpot | null>(null);
   const onCameraChangeRef = useRef(onCameraChange);
 
@@ -217,7 +218,11 @@ export function AlleyViewport({
       reducedMotion,
       freezeClock,
       onRender: (elapsedMs, dynamicEntities, sim) => {
+        const t0 = performance.now();
         cache.renderFrame(sceneRef.current, atlas, elapsedMs, reducedMotion, dynamicEntities);
+        blitNow();
+        const renderMs = performance.now() - t0;
+        renderCountRef.current += 1;
         const canvas = canvasRef.current;
         if (canvas) {
           canvas.dataset.npcCount = String(sim.npcs.length);
@@ -225,8 +230,9 @@ export function AlleyViewport({
           canvas.dataset.trafficCount = String(sim.traffic.length);
           canvas.dataset.simElapsed = String(Math.round(sim.elapsedMs));
           canvas.dataset.simFrozen = reducedMotion || freezeClock ? "true" : "false";
+          canvas.dataset.renderFrames = String(renderCountRef.current);
+          canvas.dataset.lastRenderMs = renderMs.toFixed(2);
         }
-        blitNow();
       },
     });
 

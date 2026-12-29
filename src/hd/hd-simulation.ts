@@ -3,7 +3,7 @@ import { getHdSpriteMeta, HD_SIDEWALK_MAX_Y, type HdSpriteId } from "./hd-regist
 import {
   HD_BARISTA_POS,
   HD_ROAD_LANES,
-  HD_TABLE_SLOTS,
+  HD_WALKER_LANE_Y,
   type HdSceneEntity,
   type HdSceneModel,
 } from "./hd-scene";
@@ -89,7 +89,7 @@ export function createInitialHdSimulation(scene: HdSceneModel): HdSimulationStat
   let seq = 1;
 
   if (scene.cafeOpen) {
-    // Barista stands BEHIND the wooden counter (`y=562 < counter.y=582`) for true depth occlusion
+    // Barista stands BEHIND the single architectural counter (`y=534 < counter sortY=540`) for crisp depth occlusion
     npcs.push({
       id: `hd_barista_${seq++}`,
       role: "barista",
@@ -103,52 +103,31 @@ export function createInitialHdSimulation(scene: HdSceneModel): HdSimulationStat
     });
   }
 
-  // Populate seated café customers based on activity tier & active tables
-  if (scene.activityTier !== "quiet" && scene.activityTier !== "unavailable") {
-    const seatedGoal =
-      scene.activityTier === "low" ? 1 : scene.activityTier === "medium" ? 3 : 6;
-    const activeTables = HD_TABLE_SLOTS.filter((t) => scene.activeTableIds.includes(t.id));
-    let placed = 0;
-
-    for (let ti = 0; ti < activeTables.length && placed < seatedGoal; ti++) {
-      const tbl = activeTables[ti]!;
-      npcs.push({
-        id: `hd_cust_${seq++}`,
-        role: "seated_customer",
-        spriteId: ti % 2 === 0 ? "hd_customer_student_sit" : "hd_customer_hoodie_sit",
-        x: tbl.leftSeatX + 4,
-        y: tbl.seatY + 4,
-        facing: "right",
-        speedPxPerSec: 0,
-        walking: false,
-        animTimeMs: ti * 310,
-      });
-      placed++;
-      if (placed < seatedGoal) {
-        npcs.push({
-          id: `hd_cust_${seq++}`,
-          role: "seated_customer",
-          spriteId: ti % 2 === 0 ? "hd_customer_hoodie_sit" : "hd_customer_student_sit",
-          x: tbl.rightSeatX - 4,
-          y: tbl.seatY + 4,
-          facing: "left",
-          speedPxPerSec: 0,
-          walking: false,
-          animTimeMs: ti * 310 + 480,
-        });
-        placed++;
-      }
-    }
+  // Populate seated café customers strictly from occupied seats (each owns its baked stool)
+  const occupiedSeats = scene.seats.filter((s) => s.occupied && s.occupantSpriteId);
+  for (let i = 0; i < occupiedSeats.length; i++) {
+    const seat = occupiedSeats[i]!;
+    npcs.push({
+      id: `hd_cust_${seq++}`,
+      role: "seated_customer",
+      spriteId: seat.occupantSpriteId!,
+      x: seat.x,
+      y: seat.y,
+      facing: seat.facing,
+      speedPxPerSec: 0,
+      walking: false,
+      animTimeMs: i * 310,
+    });
   }
 
-  // Calm standing student girl near café entrance (low+)
+  // Calm standing student girl near café entrance (clear of walking lanes y=642..648)
   if (scene.activityTier !== "quiet") {
     npcs.push({
       id: `hd_student_idle_${seq++}`,
       role: "student",
       spriteId: "hd_student_girl_idle",
       x: 1054,
-      y: 626,
+      y: 606,
       facing: "left",
       speedPxPerSec: 0,
       walking: false,
@@ -156,7 +135,7 @@ export function createInitialHdSimulation(scene: HdSceneModel): HdSimulationStat
     });
   }
 
-  // Sidewalk walkers strictly bounded inside y=602..652 (<= HD_SIDEWALK_MAX_Y=660)
+  // Sidewalk walkers strictly bounded on unobstructed promenade lanes (y=642..648 <= HD_SIDEWALK_MAX_Y=660)
   const walkerCount =
     scene.activityTier === "quiet"
       ? 1
@@ -174,7 +153,7 @@ export function createInitialHdSimulation(scene: HdSceneModel): HdSimulationStat
       role: isStudent ? "student" : "pedestrian",
       spriteId: isStudent ? "hd_student_boy_walk" : "hd_pedestrian_walk",
       x: 180 + i * 380 + rng.int(-40, 40),
-      y: i === 1 ? 614 : 650,
+      y: goingRight ? HD_WALKER_LANE_Y.east : HD_WALKER_LANE_Y.west,
       facing: goingRight ? "right" : "left",
       speedPxPerSec: rng.int(34, 46),
       walking: true,
@@ -207,14 +186,14 @@ export function createInitialHdSimulation(scene: HdSceneModel): HdSimulationStat
     });
   }
 
-  // Animals always present regardless of GitHub activity
+  // Animals always present regardless of GitHub activity (clear of promenade lanes y=642..648)
   const animals: HdAnimalActor[] = [
     {
       id: "hd_animal_dog",
       species: "dog",
       spriteId: "hd_sleeping_dog",
-      x: 742,
-      y: 656,
+      x: 690,
+      y: 626,
       dir: 1,
       speedPxPerSec: 0,
       animTimeMs: 0,
@@ -224,7 +203,7 @@ export function createInitialHdSimulation(scene: HdSceneModel): HdSimulationStat
       species: "cat",
       spriteId: "hd_calico_cat",
       x: 406,
-      y: 648,
+      y: 604,
       dir: 1,
       speedPxPerSec: 18,
       animTimeMs: 140,
@@ -321,8 +300,8 @@ function stepFixedHdTick(state: HdSimulationState, dtMs: number): void {
     animal.animTimeMs += dtMs;
     if (animal.species === "cat") {
       animal.x += animal.dir * animal.speedPxPerSec * dtSec;
-      if (animal.x > 468) animal.dir = -1;
-      if (animal.x < 330) animal.dir = 1;
+      if (animal.x > 440) animal.dir = -1;
+      if (animal.x < 340) animal.dir = 1;
     }
   }
 

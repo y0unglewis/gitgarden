@@ -52,6 +52,7 @@ export function HdAlleyViewport({
   const viewportRef = useRef({ width: viewportW, height: viewportH });
   const sceneRef = useRef<HdSceneModel>(scene);
   const simRef = useRef<{ seed: number; state: HdSimulationState } | null>(null);
+  const renderCountRef = useRef(0);
   const onCameraChangeRef = useRef(onCameraChange);
 
   const dragRef = useRef({
@@ -193,6 +194,7 @@ export function HdAlleyViewport({
 
     const sim = simRef.current.state;
     const renderCurrent = () => {
+      const t0 = performance.now();
       cache.renderFrame(
         sceneRef.current,
         atlas,
@@ -200,6 +202,9 @@ export function HdAlleyViewport({
         reducedMotion,
         projectHdSimulationEntities(sim),
       );
+      blitNow();
+      const renderMs = performance.now() - t0;
+      renderCountRef.current += 1;
       const canvas = canvasRef.current;
       if (canvas) {
         canvas.dataset.npcCount = String(sim.npcs.length);
@@ -207,8 +212,9 @@ export function HdAlleyViewport({
         canvas.dataset.animalCount = String(sim.animals.length);
         canvas.dataset.simElapsed = String(Math.round(sim.elapsedMs));
         canvas.dataset.simFrozen = reducedMotion || freezeClock ? "true" : "false";
+        canvas.dataset.renderFrames = String(renderCountRef.current);
+        canvas.dataset.lastRenderMs = renderMs.toFixed(2);
       }
-      blitNow();
     };
 
     renderCurrent();
@@ -220,7 +226,6 @@ export function HdAlleyViewport({
     let rafId = 0;
     let stopped = false;
     let lastNow = performance.now();
-    let frameAcc = 0;
 
     const tick = (now: number) => {
       if (stopped) return;
@@ -233,18 +238,13 @@ export function HdAlleyViewport({
       lastNow = now;
       const clampedDt = Math.max(0, Math.min(rawDt, HD_SIMULATION_CAPS.MAX_DT_MS));
       stepHdSimulation(sim, clampedDt);
-      frameAcc += clampedDt;
-      if (frameAcc >= 33) {
-        frameAcc %= 33;
-        renderCurrent();
-      }
+      renderCurrent();
       rafId = window.requestAnimationFrame(tick);
     };
 
     const onVisibility = () => {
       if (!document.hidden && !stopped) {
         lastNow = performance.now();
-        frameAcc = 0;
         renderCurrent();
       }
     };
@@ -262,6 +262,7 @@ export function HdAlleyViewport({
   useEffect(() => {
     if (!atlas || !cacheRef.current || !simRef.current) return;
     const sim = simRef.current.state;
+    const t0 = performance.now();
     cacheRef.current.renderFrame(
       sceneRef.current,
       atlas,
@@ -270,6 +271,13 @@ export function HdAlleyViewport({
       projectHdSimulationEntities(sim),
     );
     blitNow();
+    const renderMs = performance.now() - t0;
+    renderCountRef.current += 1;
+    const canvas = canvasRef.current;
+    if (canvas) {
+      canvas.dataset.renderFrames = String(renderCountRef.current);
+      canvas.dataset.lastRenderMs = renderMs.toFixed(2);
+    }
   }, [scene.lightingMode, atlas, reducedMotion, blitNow]);
 
   useEffect(() => {

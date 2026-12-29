@@ -2,7 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { chromium } from "@playwright/test";
 
-const URL_BASE = "http://127.0.0.1:3000";
+const URL_BASE = process.env.GITHEM_BENCH_URL || "http://127.0.0.1:3000";
+const WARMUP_MS = 1000;
+const MEASURE_MS = 3000;
 
 function dirBytes(dirPath) {
   let total = 0;
@@ -13,44 +15,155 @@ function dirBytes(dirPath) {
   return total;
 }
 
-async function benchMode(browser, label, query, viewport, dpr = 1) {
+function percentile(values, p) {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const idx = Math.min(sorted.length - 1, Math.floor(sorted.length * p));
+  return sorted[idx];
+}
+
+function round2(n) {
+  return Math.round(n * 100) / 100;
+}
+
+function round1(n) {
+  return Math.round(n * 10) / 10;
+}
+
+async function benchPass(browser, label, query, viewport, dpr = 1) {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: dpr });
   const page = await ctx.newPage();
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto(`${URL_BASE}/${query}`);
   await page.locator('[data-testid="alley-canvas"][data-ready="true"]').waitFor({ timeout: 20_000 });
 
-  const metrics = await page.evaluate(async () => {
-    const canvas = document.querySelector('[data-testid="alley-canvas"]');
-    const deltas = [];
-    let last = performance.now();
-    await new Promise((resolve) => {
-      let count = 0;
-      const tick = (now) => {
-        deltas.push(now - last);
-        last = now;
-        count++;
-        if (count >= 90) resolve(undefined);
-        else requestAnimationFrame(tick);
+  const metrics = await page.evaluate(
+    async ({ warmupMs, measureMs }) => {
+      const canvas = document.querySelector('[data-testid="alley-canvas"]');
+      const readRenderFrames = () => Number(canvas?.getAttribute("data-render-frames") || "0");
+      const readRenderMs = () => Number(canvas?.getAttribute("data-last-render-ms") || "0");
+
+      // Warm-up period so JIT, static caches, and texture uploads settle
+      const warmStart = performance.now();
+      await new Promise((resolve) => {
+        const waitWarm = (now) => {
+          if (now - warmStart >= warmupMs) resolve(undefined);
+          else requestAnimationFrame(waitWarm);
+        };
+        requestAnimationFrame(waitWarm);
+      });
+
+      const startTime = performance.now();
+      let lastRaf = startTime;
+      let lastRenderTime = startTime;
+      let lastRenderCount = readRenderFrames();
+      const startRenderCount = lastRenderCount;
+
+      const rafIntervals = [];
+      const renderIntervals = [];
+      const renderExecTimes = [];
+      let rafCount = 0;
+      let skippedRafFrames = 0;
+
+      await new Promise((resolve) => {
+        const tick = (now) => {
+          rafIntervals.push(now - lastRaf);
+          lastRaf = now;
+          rafCount++;
+
+          const currentRenderCount = readRenderFrames();
+          if (currentRenderCount > lastRenderCount) {
+            renderIntervals.push(now - lastRenderTime);
+            renderExecTimes.push(readRenderMs());
+            lastRenderTime = now;
+            lastRenderCount = currentRenderCount;
+          } else {
+            skippedRafFrames++;
+          }
+
+          if (now - startTime >= measureMs) resolve(undefined);
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
+
+      const totalSec = (performance.now() - startTime) / 1000;
+      const renderedFrames = lastRenderCount - startRenderCount;
+      const mem = performance.memory
+        ? Math.round((performance.memory.usedJSHeapSize / (1024 * 1024)) * 10) / 10
+        : null;
+
+      return {
+        world: `${canvas?.getAttribute("data-world-width")}x${canvas?.getAttribute("data-world-height")}`,
+        backingCanvas: `${canvas?.width}x${canvas?.height}`,
+        durationSec: totalSec,
+        rafCount,
+        renderedFrames,
+        skippedRafFrames,
+        rafIntervals,
+        renderIntervals,
+        renderExecTimes,
+        usedHeapMB: mem,
       };
-      requestAnimationFrame(tick);
-    });
-    const sorted = [...deltas].sort((a, b) => a - b);
-    const mean = deltas.reduce((a, b) => a + b, 0) / deltas.length;
-    const p95 = sorted[Math.floor(sorted.length * 0.95)] ?? mean;
-    const mem = performance.memory ? Math.round(performance.memory.usedJSHeapSize / (1024 * 1024) * 10) / 10 : null;
-    return {
-      world: `${canvas?.getAttribute("data-world-width")}x${canvas?.getAttribute("data-world-height")}`,
-      backingCanvas: `${canvas?.width}x${canvas?.height}`,
-      meanMs: Math.round(mean * 100) / 100,
-      p95Ms: Math.round(p95 * 100) / 100,
-      fps: Math.round((1000 / Math.max(1, mean)) * 10) / 10,
-      usedHeapMB: mem,
-    };
-  });
+    },
+    { warmupMs: WARMUP_MS, measureMs: MEASURE_MS },
+  );
 
   await ctx.close();
-  return { label, ...metrics };
+
+  const rafFps = round1(metrics.rafCount / Math.max(0.001, metrics.durationSec));
+  const actualRenderFps = round1(metrics.renderedFrames / Math.max(0.001, metrics.durationSec));
+  const renderExecMean =
+    metrics.renderExecTimes.length > 0
+      ? metrics.renderExecTimes.reduce((a, b) => a + b, 0) / metrics.renderExecTimes.length
+      : 0;
+  const droppedFramesOver40ms = metrics.renderIntervals.filter((v) => v > 40).length;
+
+  return {
+    label,
+    world: metrics.world,
+    backingCanvas: metrics.backingCanvas,
+    durationSec: round2(metrics.durationSec),
+    rafFps,
+    rafIntervalP50Ms: round2(percentile(metrics.rafIntervals, 0.5)),
+    rafIntervalP95Ms: round2(percentile(metrics.rafIntervals, 0.95)),
+    actualRenderFps,
+    renderIntervalP50Ms: round2(percentile(metrics.renderIntervals, 0.5)),
+    renderIntervalP95Ms: round2(percentile(metrics.renderIntervals, 0.95)),
+    renderExecMeanMs: round2(renderExecMean),
+    renderExecP50Ms: round2(percentile(metrics.renderExecTimes, 0.5)),
+    renderExecP95Ms: round2(percentile(metrics.renderExecTimes, 0.95)),
+    skippedRafFrames: metrics.skippedRafFrames,
+    droppedFramesOver40ms,
+    usedHeapMB: metrics.usedHeapMB,
+  };
+}
+
+async function benchModeRepeated(browser, label, query, viewport, dpr = 1, runs = 2) {
+  const passes = [];
+  for (let i = 0; i < runs; i++) {
+    passes.push(await benchPass(browser, `${label}#${i + 1}`, query, viewport, dpr));
+  }
+  const avg = (key) =>
+    round2(passes.reduce((sum, p) => sum + (p[key] ?? 0), 0) / passes.length);
+  return {
+    label,
+    world: passes[0].world,
+    backingCanvas: passes[0].backingCanvas,
+    runs,
+    rafFps: round1(avg("rafFps")),
+    rafIntervalP50Ms: avg("rafIntervalP50Ms"),
+    rafIntervalP95Ms: avg("rafIntervalP95Ms"),
+    actualRenderFps: round1(avg("actualRenderFps")),
+    renderIntervalP50Ms: avg("renderIntervalP50Ms"),
+    renderIntervalP95Ms: avg("renderIntervalP95Ms"),
+    renderExecMeanMs: avg("renderExecMeanMs"),
+    renderExecP50Ms: avg("renderExecP50Ms"),
+    renderExecP95Ms: avg("renderExecP95Ms"),
+    skippedRafFrames: round1(avg("skippedRafFrames")),
+    droppedFramesOver40ms: round1(avg("droppedFramesOver40ms")),
+    usedHeapMB: passes[0].usedHeapMB !== null ? round1(avg("usedHeapMB")) : null,
+  };
 }
 
 async function main() {
@@ -59,11 +172,14 @@ async function main() {
   console.log(
     JSON.stringify(
       {
+        urlBase: URL_BASE,
+        warmupMs: WARMUP_MS,
+        measureMs: MEASURE_MS,
         assets: {
           legacyBytes,
-          legacyKB: Math.round((legacyBytes / 1024) * 10) / 10,
+          legacyKB: round1(legacyBytes / 1024),
           hdBytes,
-          hdKB: Math.round((hdBytes / 1024) * 10) / 10,
+          hdKB: round1(hdBytes / 1024),
         },
       },
       null,
@@ -75,12 +191,20 @@ async function main() {
     args: ["--enable-precise-memory-info"],
   });
   try {
-    const results = [
-      await benchMode(browser, "legacy-desktop-1x", "?fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC", { width: 1366, height: 768 }, 1),
-      await benchMode(browser, "hd-desktop-1x", "?art=hd&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC", { width: 1366, height: 768 }, 1),
-      await benchMode(browser, "legacy-mobile-2x", "?fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC", { width: 375, height: 812 }, 2),
-      await benchMode(browser, "hd-mobile-2x", "?art=hd&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC", { width: 375, height: 812 }, 2),
+    const configs = [
+      ["legacy-desktop-1x-dusk", "?fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC", { width: 1366, height: 768 }, 1],
+      ["hd-desktop-1x-dusk", "?art=hd&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC", { width: 1366, height: 768 }, 1],
+      ["legacy-desktop-1x-day", "?fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC", { width: 1366, height: 768 }, 1],
+      ["hd-desktop-1x-day", "?art=hd&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC", { width: 1366, height: 768 }, 1],
+      ["legacy-mobile-2x-dusk", "?fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC", { width: 375, height: 812 }, 2],
+      ["hd-mobile-2x-dusk", "?art=hd&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC", { width: 375, height: 812 }, 2],
+      ["legacy-mobile-2x-day", "?fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC", { width: 375, height: 812 }, 2],
+      ["hd-mobile-2x-day", "?art=hd&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC", { width: 375, height: 812 }, 2],
     ];
+    const results = [];
+    for (const [label, query, viewport, dpr] of configs) {
+      results.push(await benchModeRepeated(browser, label, query, viewport, dpr, 2));
+    }
     console.log(JSON.stringify({ benchmarks: results }, null, 2));
   } finally {
     await browser.close();

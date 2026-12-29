@@ -23,13 +23,15 @@ from typing import Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw
 
-ARTIFACT_DIR = Path(r"C:\Users\LEWIS\.gemini\antigravity\brain\52245ff1-b8d8-492b-9648-a4c78b691d3a")
-RAW_PLATES = {
-    "sky": ARTIFACT_DIR / "skyline_and_flanks_1798551223233.jpg",
-    "cafe": ARTIFACT_DIR / "cafe_facade_open_1798551224617.jpg",
-    "props": ARTIFACT_DIR / "cafe_props_street_1798551223500.jpg",
-    "chars": ARTIFACT_DIR / "anime_characters_v3_1798551471481.jpg",
+DEFAULT_ARTIFACT_DIR = r"C:\Users\LEWIS\.gemini\antigravity\brain\52245ff1-b8d8-492b-9648-a4c78b691d3a"
+ARTIFACT_DIR = Path(os.environ.get("GITHEM_HD_PLATES_DIR", DEFAULT_ARTIFACT_DIR))
+REQUIRED_PLATES = {
+    "sky": "skyline_and_flanks_1798551223233.jpg",
+    "cafe": "cafe_facade_open_1798551224617.jpg",
+    "props": "cafe_props_street_1798551223500.jpg",
+    "chars": "anime_characters_v3_1798551471481.jpg",
 }
+RAW_PLATES = {k: ARTIFACT_DIR / fname for k, fname in REQUIRED_PLATES.items()}
 
 OUT_DIR = Path(os.getcwd()) / "public" / "assets" / "hd-v1"
 MANIFEST_PATH = Path(os.getcwd()) / "scripts" / "hd-pixel-art" / "hd-manifest.json"
@@ -254,6 +256,337 @@ def make_breathe_frame(im: Image.Image) -> Image.Image:
     return out
 
 
+def _sample_skin_color(im: Image.Image, x0: int, y0: int, x1: int, y1: int) -> Tuple[int, int, int, int]:
+    """Samples the median warm skin tone in a face region for natural blink frames."""
+    samples: List[Tuple[int, int, int]] = []
+    px = im.load()
+    for y in range(max(0, y0), min(im.height, y1)):
+        for x in range(max(0, x0), min(im.width, x1)):
+            r, g, b, a = px[x, y]
+            if a > 0 and r > 180 and g > 125 and b > 90 and (r - b) > 35 and (r - g) < 90:
+                samples.append((r, g, b))
+    if not samples:
+        return (232, 194, 166, 255)
+    samples.sort(key=lambda c: c[0] + c[1] + c[2])
+    r, g, b = samples[len(samples) // 2]
+    return (r, g, b, 255)
+
+
+def _apply_blink(
+    im: Image.Image,
+    eye_rects: List[Tuple[int, int, int, int]],
+    skin_sample_xy: Tuple[int, int],
+    lid_y: int,
+) -> Image.Image:
+    """Draws closed eyelids strictly inside the paired eye pixel rectangles (never touches hair)."""
+    out = im.copy()
+    px = out.load()
+    sx, sy = skin_sample_xy
+    sr, sg, sb, sa = im.getpixel((sx, sy))
+    skin = (sr, sg, sb, 255) if sa > 0 else (232, 194, 166, 255)
+    lash = (78, 52, 46, 255)
+    for x0, y0, x1, y1 in eye_rects:
+        for y in range(max(0, y0), min(im.height, y1 + 1)):
+            for x in range(max(0, x0), min(im.width, x1 + 1)):
+                if px[x, y][3] == 0:
+                    continue
+                px[x, y] = lash if y == lid_y else skin
+    return out
+
+
+def _paste_region(dst: Image.Image, src: Image.Image, box: Tuple[int, int, int, int], dx: int, dy: int) -> None:
+    """Copies non-transparent pixels from src[box] onto dst offset by (dx, dy)."""
+    x0, y0, x1, y1 = box
+    s_px = src.load()
+    d_px = dst.load()
+    w, h = dst.size
+    for y in range(max(0, y0), min(src.height, y1)):
+        for x in range(max(0, x0), min(src.width, x1)):
+            p = s_px[x, y]
+            if p[3] == 0:
+                continue
+            nx, ny = x + dx, y + dy
+            if 0 <= nx < w and 0 <= ny < h:
+                d_px[nx, ny] = p
+
+
+def _clear_region(im: Image.Image, box: Tuple[int, int, int, int]) -> None:
+    x0, y0, x1, y1 = box
+    px = im.load()
+    for y in range(max(0, y0), min(im.height, y1)):
+        for x in range(max(0, x0), min(im.width, x1)):
+            px[x, y] = (0, 0, 0, 0)
+
+
+def _find_leg_split_x(im: Image.Image, hip_y: int) -> int:
+    """Finds the central vertical gap between left and right legs below hip_y."""
+    w, h = im.size
+    px = im.load()
+    cx_start = int(w * 0.28)
+    cx_end = int(w * 0.72)
+    best_x = w // 2
+    best_count = 10**9
+    for x in range(cx_start, cx_end):
+        cnt = sum(1 for y in range(int(h * 0.74), h - 6) if px[x, y][3] > 0)
+        if cnt < best_count:
+            best_count = cnt
+            best_x = x
+    return best_x
+
+
+def _compose_walk_passing(base: Image.Image, hip_y: int, shift_x: int = 2, upper_dy: int = -1) -> Image.Image:
+    """Builds a passing stride frame: torso lifts 1px with solid overlap while shins pull under hips."""
+    w, h = base.size
+    out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    split_x = _find_leg_split_x(base, hip_y)
+
+    # Pull left and right lower legs gently inward below hip_y (keep base pelvis intact to prevent waist gaps)
+    left_leg = base.crop((0, hip_y + 1, split_x, h))
+    right_leg = base.crop((split_x, hip_y + 1, w, h))
+    out.alpha_composite(left_leg, (min(w - 1, shift_x), hip_y + 1))
+    out.alpha_composite(right_leg, (max(0, split_x - shift_x), hip_y + 1))
+
+    # Solid pelvis/thigh band covers seam completely
+    pelvis = base.crop((0, hip_y - 2, w, hip_y + 4))
+    out.alpha_composite(pelvis, (0, hip_y - 2))
+
+    # Upper torso lifted by 1px with overlap down to hip_y + 2 (zero transparent horizontal line)
+    if upper_dy < 0:
+        upper = base.crop((0, -upper_dy, w, hip_y + 2 - upper_dy))
+        out.alpha_composite(upper, (0, 0))
+    else:
+        upper = base.crop((0, 0, w, hip_y + 2))
+        out.alpha_composite(upper, (0, upper_dy))
+    return out
+
+
+def _compose_walk_opposite(base_a: Image.Image, base_b: Optional[Image.Image], hip_y: int) -> Image.Image:
+    """Builds opposite contact stride frame by mirroring lower legs below hip_y with solid pelvis overlap."""
+    w, h = base_a.size
+    src_upper = base_b if base_b is not None else base_a
+    out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+
+    # Mirror the lower stride around the sprite's horizontal center so leading/trailing legs swap
+    legs = base_a.crop((0, hip_y + 1, w, h)).transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    hip_mask = [x for x in range(w) if any(src_upper.getpixel((x, y))[3] > 0 for y in range(max(0, hip_y - 6), hip_y))]
+    leg_mask = [x for x in range(w) if any(legs.getpixel((x, y))[3] > 0 for y in range(0, min(6, legs.height)))]
+    dx = 0
+    if hip_mask and leg_mask:
+        hip_cx = (min(hip_mask) + max(hip_mask)) / 2
+        leg_cx = (min(leg_mask) + max(leg_mask)) / 2
+        dx = max(-4, min(4, int(round(hip_cx - leg_cx))))
+    out.alpha_composite(legs, (dx, hip_y + 1))
+
+    # Keep waist/pelvis solid so zero 1px cut appears
+    pelvis = src_upper.crop((0, hip_y - 2, w, hip_y + 5))
+    out.alpha_composite(pelvis, (0, hip_y - 2))
+
+    upper = src_upper.crop((0, 0, w, hip_y + 2))
+    out.alpha_composite(upper, (0, 0))
+    return out
+
+
+def make_walk_cycle_4(base_a: Image.Image, base_b: Optional[Image.Image] = None, hip_y_ratio: float = 0.65) -> List[Image.Image]:
+    """4-frame articulated walk cycle: contact A -> passing A -> opposite contact B -> passing B."""
+    hip_y = int(base_a.height * hip_y_ratio)
+    f0 = base_a.copy()
+    f1 = _compose_walk_passing(base_a, hip_y, shift_x=2, upper_dy=-1)
+    f2 = _compose_walk_opposite(base_a, base_b, hip_y)
+    f3 = _compose_walk_passing(f2, hip_y, shift_x=2, upper_dy=-1)
+    return [f0, f1, f2, f3]
+
+
+def make_barista_pour_4(base: Image.Image) -> List[Image.Image]:
+    """4-frame café owner pouring coffee: steady -> tilt & start stream -> active pour + steam -> lift."""
+    w, h = base.size
+    kettle_box = (18, 30, 36, 48)
+    apron_fill = (116, 78, 56, 255)
+
+    def make_frame(kettle_dx: int, kettle_dy: int, torso_dy: int, stream: bool, steam: bool) -> Image.Image:
+        out = base.copy()
+        if torso_dy != 0:
+            if torso_dy < 0:
+                upper = base.crop((0, -torso_dy, w, 30 - torso_dy))
+                _clear_region(out, (0, 0, w, 30))
+                out.alpha_composite(upper, (0, 0))
+            else:
+                upper = base.crop((0, 0, w, 30))
+                _clear_region(out, (0, 0, w, 30))
+                out.alpha_composite(upper, (0, torso_dy))
+        if kettle_dx != 0 or kettle_dy != 0:
+            # Fill behind moving kettle with warm brown apron base so zero transparent holes appear
+            d_bg = ImageDraw.Draw(out)
+            d_bg.rectangle([19, 32, 34, 46], fill=apron_fill)
+            _paste_region(out, base, kettle_box, kettle_dx, kettle_dy)
+        if stream:
+            d = ImageDraw.Draw(out)
+            sx = 36 + kettle_dx
+            sy0 = 40 + kettle_dy
+            sy1 = 51
+            for sy in range(sy0, sy1):
+                d.point((sx, sy), fill=(92, 46, 28, 255))
+                d.point((sx + 1, sy), fill=(166, 108, 66, 255) if sy % 2 == 0 else (76, 36, 22, 255))
+        if steam:
+            d = ImageDraw.Draw(out)
+            d.point((39, 41), fill=(252, 245, 232, 220))
+            d.point((40, 39), fill=(252, 245, 232, 180))
+            d.point((38, 37), fill=(252, 245, 232, 140))
+        return out
+
+    return [
+        base.copy(),
+        make_frame(1, 1, 0, True, False),
+        make_frame(2, 2, -1, True, True),
+        make_frame(1, 1, 0, False, True),
+    ]
+
+
+def make_barista_wipe_4(base: Image.Image) -> List[Image.Image]:
+    """4-frame café owner wiping glass with horizontal cloth sweep across the apron."""
+    w, h = base.size
+    cloth_box = (8, 33, 24, 52)
+    apron_fill = (116, 78, 56, 255)
+
+    def make_frame(cloth_dx: int, torso_dy: int) -> Image.Image:
+        out = base.copy()
+        if torso_dy != 0:
+            if torso_dy < 0:
+                upper = base.crop((0, -torso_dy, w, 30 - torso_dy))
+                _clear_region(out, (0, 0, w, 30))
+                out.alpha_composite(upper, (0, 0))
+            else:
+                upper = base.crop((0, 0, w, 30))
+                _clear_region(out, (0, 0, w, 30))
+                out.alpha_composite(upper, (0, torso_dy))
+        if cloth_dx != 0:
+            d_bg = ImageDraw.Draw(out)
+            d_bg.rectangle([10, 35, 22, 50], fill=apron_fill)
+            _paste_region(out, base, cloth_box, cloth_dx, 0)
+        return out
+
+    return [
+        base.copy(),
+        make_frame(-2, 0),
+        make_frame(2, -1),
+        make_frame(-1, 0),
+    ]
+
+
+def make_customer_drink_4(base: Image.Image) -> List[Image.Image]:
+    """4-frame seated student raising iced coffee glass while keeping red stool stationary."""
+    glass_box = (31, 24, 48, 46)
+    stool_y = 56
+    shirt_fill = (242, 236, 224, 255)
+
+    def make_frame(lift_dy: int, blink: bool) -> Image.Image:
+        out = base.copy()
+        if lift_dy != 0:
+            # Clear vacated lower cuff/glass pixels softly behind the forearm
+            d_bg = ImageDraw.Draw(out)
+            for y in range(44 + lift_dy, 46):
+                for x in range(32, 46):
+                    if base.getpixel((x, y))[3] > 0:
+                        d_bg.point((x, y), fill=(0, 0, 0, 0))
+            # Softly patch forearm transition against white shirt edge
+            for y in range(38 + lift_dy, 44):
+                if base.getpixel((31, y))[3] > 0:
+                    d_bg.point((31, y), fill=shirt_fill)
+            _paste_region(out, base, glass_box, -1 if lift_dy <= -4 else 0, lift_dy)
+        if blink:
+            out = _apply_blink(out, [(25, 14, 26, 15), (30, 14, 31, 15)], (27, 16), lid_y=15)
+        # Guarantee baked red stool stays 100% locked
+        out.paste(base.crop((0, stool_y, base.width, base.height)), (0, stool_y))
+        return out
+
+    return [
+        base.copy(),
+        make_frame(-2, False),
+        make_frame(-4, True),
+        make_frame(-1, False),
+    ]
+
+
+def make_customer_chat_4(base: Image.Image) -> List[Image.Image]:
+    """4-frame seated hoodie customer gesturing in conversation with blue stool stationary."""
+    hand_box = (0, 26, 17, 42)
+    stool_y = 56
+
+    def make_frame(hand_dy: int, blink: bool) -> Image.Image:
+        out = base.copy()
+        if hand_dy != 0:
+            _clear_region(out, (0, 26, 14, 41))
+            _paste_region(out, base, hand_box, 0, hand_dy)
+        if blink:
+            out = _apply_blink(out, [(20, 14, 22, 15), (26, 14, 28, 15)], (23, 17), lid_y=15)
+        out.paste(base.crop((0, stool_y, base.width, base.height)), (0, stool_y))
+        return out
+
+    return [
+        base.copy(),
+        make_frame(-2, False),
+        make_frame(-1, True),
+        make_frame(1, False),
+    ]
+
+
+def make_idle_girl_4(base: Image.Image) -> List[Image.Image]:
+    """4-frame standing student idle: neutral -> breath + hair sway -> eye blink -> sway."""
+    w, h = base.size
+
+    def sway_hair(im: Image.Image, dx: int) -> Image.Image:
+        out = im.copy()
+        hair_box = (0, 22, 16, 40)
+        _clear_region(out, (0, 24, 14, 38))
+        _paste_region(out, im, hair_box, dx, 0)
+        # Keep head/shoulder outline solid
+        out.alpha_composite(im.crop((14, 0, w, h)), (14, 0))
+        return out
+
+    f0 = base.copy()
+    f1 = make_breathe_frame(sway_hair(base, 1))
+    f2 = _apply_blink(base, [(18, 11, 20, 13), (24, 11, 26, 13)], (21, 15), lid_y=13)
+    f3 = sway_hair(base, -1)
+    return [f0, f1, f2, f3]
+
+
+def make_cat_walk_4(base: Image.Image) -> List[Image.Image]:
+    """4-frame calico cat walk: alternating paws and swaying tail tip without whole-sprite bob."""
+    w, h = base.size
+    paw_y = 28
+
+    def frame(front_dx: int, back_dx: int, tail_dx: int) -> Image.Image:
+        out = base.copy()
+        # Tail sway in upper-right quadrant
+        tail_box = (28, 0, w, 18)
+        _clear_region(out, tail_box)
+        _paste_region(out, base, tail_box, tail_dx, 0)
+        # Paws alternate gently below y=28
+        _clear_region(out, (0, paw_y, w, h))
+        _paste_region(out, base, (0, paw_y, w // 2, h), front_dx, 0)
+        _paste_region(out, base, (w // 2, paw_y, w, h), back_dx, 0)
+        return out
+
+    return [
+        base.copy(),
+        frame(1, -1, 1),
+        frame(0, 0, 2),
+        frame(-1, 1, -1),
+    ]
+
+
+def make_rider_cruise_2(base: Image.Image) -> List[Image.Image]:
+    """2-frame motorbike cruise: wheels stay planted on road while torso vibrates 1px & spokes shimmer."""
+    w, h = base.size
+    wheel_y = h - 18
+    f1_shifted = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    f1_shifted.alpha_composite(base.crop((0, wheel_y, w, h)), (0, wheel_y))
+    f1_shifted.alpha_composite(base.crop((0, 1, w, wheel_y + 1)), (0, 0))
+    d = ImageDraw.Draw(f1_shifted)
+    d.point((18, h - 10), fill=(224, 226, 232, 255))
+    d.point((w - 18, h - 10), fill=(224, 226, 232, 255))
+    return [base.copy(), f1_shifted]
+
+
 def make_coffee_steam_frames() -> List[Image.Image]:
     """4 crisp pixel-art rising steam wisps (24x40 each)."""
     frames: List[Image.Image] = []
@@ -446,6 +779,12 @@ def pack_row(
 
 
 def main() -> None:
+    missing = [f"{k}: {p}" for k, p in RAW_PLATES.items() if not p.exists()]
+    if missing:
+        raise FileNotFoundError(
+            "Missing required HD raw source plates. Set GITHEM_HD_PLATES_DIR to the folder containing:\n"
+            + "\n".join(f"  - {REQUIRED_PLATES[k]} (expected {RAW_PLATES[k]})" for k in REQUIRED_PLATES)
+        )
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     raw = {k: Image.open(p).convert("RGB") for k, p in RAW_PLATES.items()}
 
@@ -473,14 +812,17 @@ def main() -> None:
     all_sprites.update(res["sprites"])
     total_bytes += res["sheet"]["bytes"]
 
-    # 2. Flagship Cà Phê Hẻm Architecture (Open & Quiet shuttered states)
+    # 2. Flagship Cà Phê Hẻm Architecture (Open, Quiet shuttered, & single cropped counter occlusion mask)
     cafe_open = crop_and_clean(raw["cafe"], (214, 58, 836, 952), (376, 548), remove_holes=True)
     cafe_quiet = make_quiet_cafe_facade(cafe_open)
+    # Extract the exact wooden counter front from cafe_open so there is ONE unified café counter (clean wood rim)
+    cafe_counter_front = cafe_open.crop((80, 470, 226, 524))
 
     _, res = pack_row(
         [
             ("hd_cafe_facade_open", [cafe_open], 188, 548, None, None),
             ("hd_cafe_facade_quiet", [cafe_quiet], 188, 548, None, None),
+            ("hd_cafe_counter_front", [cafe_counter_front], 73, 54, None, None),
         ],
         "hdCafeArch",
         "hd-cafe-arch-sheet.png",
@@ -491,8 +833,7 @@ def main() -> None:
     all_sprites.update(res["sprites"])
     total_bytes += res["sheet"]["bytes"]
 
-    # 3. Modular Café & Street Props
-    counter = crop_and_clean(raw["props"], (50, 34, 364, 316), (92, 82))
+    # 3. Modular Café & Street Props (duplicate standalone hd_cafe_counter removed)
     chalkboard = crop_and_clean(raw["props"], (442, 50, 622, 286), (52, 70))
     steel_table = crop_and_clean(raw["props"], (710, 46, 966, 286), (72, 66))
     banhmi_open = crop_and_clean(raw["props"], (1054, 18, 1262, 314), (72, 106))
@@ -509,12 +850,11 @@ def main() -> None:
     dog0 = crop_and_clean(raw["props"], (960, 644, 1152, 736), (56, 24))
     dog1 = make_breathe_frame(dog0)
     cat0 = crop_and_clean(raw["props"], (1166, 606, 1300, 734), (42, 40))
-    cat1 = make_bob_frame(cat0, dy=-1, dx=0)
+    cat_frames = make_cat_walk_4(cat0)
     steam_frames = make_coffee_steam_frames()
 
     _, res = pack_row(
         [
-            ("hd_cafe_counter", [counter], 46, 80, None, {"w": 84, "h": 18, "offsetX": -42, "offsetY": -16}),
             ("hd_chalkboard_menu", [chalkboard], 26, 68, None, {"w": 36, "h": 12, "offsetX": -18, "offsetY": -10}),
             ("hd_steel_table", [steel_table], 36, 62, None, {"w": 54, "h": 16, "offsetX": -27, "offsetY": -14}),
             ("hd_banhmi_cart_open", [banhmi_open], 36, 104, None, {"w": 58, "h": 18, "offsetX": -29, "offsetY": -16}),
@@ -528,7 +868,7 @@ def main() -> None:
             ("hd_parked_scooter", [scooter], 47, 65, None, {"w": 82, "h": 16, "offsetX": -41, "offsetY": -14}),
             ("hd_parked_bicycle", [bicycle], 49, 61, None, {"w": 84, "h": 14, "offsetX": -42, "offsetY": -12}),
             ("hd_sleeping_dog", [dog0, dog1], 28, 22, 1100, None),
-            ("hd_calico_cat", [cat0, cat1], 21, 38, 480, None),
+            ("hd_calico_cat", cat_frames, 21, 38, 220, None),
             ("hd_coffee_steam", steam_frames, 12, 38, 320, None),
         ],
         "hdProps",
@@ -540,37 +880,38 @@ def main() -> None:
     all_sprites.update(res["sprites"])
     total_bytes += res["sheet"]["bytes"]
 
-    # 4. Anime HD Characters & Riders
+    # 4. Anime HD Characters & Riders (articulated 4-frame cycles)
     barista_pour0 = crop_and_clean(raw["chars"], (106, 14, 230, 252), (46, 94))
-    barista_pour1 = make_breathe_frame(barista_pour0)
+    barista_pour_frames = make_barista_pour_4(barista_pour0)
     barista_wipe0 = crop_and_clean(raw["chars"], (450, 12, 560, 252), (40, 94))
-    barista_wipe1 = make_breathe_frame(barista_wipe0)
+    barista_wipe_frames = make_barista_wipe_4(barista_wipe0)
     cust_student0 = crop_and_clean(raw["chars"], (774, 42, 904, 252), (50, 84))
-    cust_student1 = make_breathe_frame(cust_student0)
+    cust_student_frames = make_customer_drink_4(cust_student0)
     cust_hoodie0 = crop_and_clean(raw["chars"], (1106, 40, 1246, 252), (54, 84))
-    cust_hoodie1 = make_breathe_frame(cust_hoodie0)
+    cust_hoodie_frames = make_customer_chat_4(cust_hoodie0)
     student_girl0 = crop_and_clean(raw["chars"], (124, 264, 214, 506), (34, 96))
-    student_girl1 = make_breathe_frame(student_girl0)
+    student_girl_frames = make_idle_girl_4(student_girl0)
     student_walk_a = crop_and_clean(raw["chars"], (450, 262, 566, 504), (44, 96))
     student_walk_b = crop_and_clean(raw["chars"], (780, 264, 898, 504), (44, 96))
+    student_walk_frames = make_walk_cycle_4(student_walk_a, student_walk_b, hip_y_ratio=0.65)
     ped_walk_0 = crop_and_clean(raw["chars"], (1122, 260, 1238, 504), (44, 96))
-    ped_walk_1 = make_bob_frame(ped_walk_0, dy=-1, dx=0)
+    ped_walk_frames = make_walk_cycle_4(ped_walk_0, None, hip_y_ratio=0.67)
     rider_scooter0 = crop_and_clean(raw["chars"], (50, 518, 284, 752), (96, 96))
-    rider_scooter1 = make_bob_frame(rider_scooter0, dy=-1, dx=0)
+    rider_scooter_frames = make_rider_cruise_2(rider_scooter0)
     rider_delivery0 = crop_and_clean(raw["chars"], (390, 516, 620, 752), (96, 98))
-    rider_delivery1 = make_bob_frame(rider_delivery0, dy=-1, dx=0)
+    rider_delivery_frames = make_rider_cruise_2(rider_delivery0)
 
     _, res = pack_row(
         [
-            ("hd_barista_pour", [barista_pour0, barista_pour1], 23, 92, 680, None),
-            ("hd_barista_wipe", [barista_wipe0, barista_wipe1], 20, 92, 900, None),
-            ("hd_customer_student_sit", [cust_student0, cust_student1], 25, 82, 1200, None),
-            ("hd_customer_hoodie_sit", [cust_hoodie0, cust_hoodie1], 27, 82, 1100, None),
-            ("hd_student_girl_idle", [student_girl0, student_girl1], 17, 94, 1300, None),
-            ("hd_student_boy_walk", [student_walk_a, student_walk_b], 22, 94, 240, None),
-            ("hd_pedestrian_walk", [ped_walk_0, ped_walk_1], 22, 94, 280, None),
-            ("hd_rider_scooter", [rider_scooter0, rider_scooter1], 48, 93, 180, None),
-            ("hd_rider_delivery", [rider_delivery0, rider_delivery1], 48, 95, 180, None),
+            ("hd_barista_pour", barista_pour_frames, 23, 92, 300, None),
+            ("hd_barista_wipe", barista_wipe_frames, 20, 92, 320, None),
+            ("hd_customer_student_sit", cust_student_frames, 25, 82, 480, None),
+            ("hd_customer_hoodie_sit", cust_hoodie_frames, 27, 82, 520, None),
+            ("hd_student_girl_idle", student_girl_frames, 17, 94, 620, None),
+            ("hd_student_boy_walk", student_walk_frames, 22, 94, 170, None),
+            ("hd_pedestrian_walk", ped_walk_frames, 22, 94, 170, None),
+            ("hd_rider_scooter", rider_scooter_frames, 48, 93, 160, None),
+            ("hd_rider_delivery", rider_delivery_frames, 48, 95, 160, None),
         ],
         "hdCharacters",
         "hd-characters-sheet.png",

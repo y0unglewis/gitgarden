@@ -1,4 +1,5 @@
 import { DEMO_FIXTURE_MAP, type DemoFixtureId } from "@/domain/activity/fixtures";
+import { validateGitHubUsername } from "@/domain/github/username";
 import { isValidIanaTimeZone } from "@/domain/time/local-time";
 
 export type FocusPresetId = "hcmute" | "residence17" | "komorebi";
@@ -23,10 +24,12 @@ export interface ParsedPreviewParams {
   pinnedTime: Date | null;
   timeZoneOverride: string | null;
   freezeClock: boolean;
+  githubUser: string | null;
+  invalidGithubUser: string | null;
 }
 
 /**
- * Safely validates URL preview query parameters using explicit own-property checks.
+ * Safely validates URL preview and user query parameters using explicit own-property checks.
  * Rejects prototype-chain keys such as `constructor`, `toString`, and `__proto__`.
  */
 export function parsePreviewParams(search: string | URLSearchParams): ParsedPreviewParams {
@@ -58,11 +61,25 @@ export function parsePreviewParams(search: string | URLSearchParams): ParsedPrev
 
   const freezeClock = params.get("freezeClock") === "1";
 
+  let githubUser: string | null = null;
+  let invalidGithubUser: string | null = null;
+  const rawUser = params.get("user");
+  if (rawUser !== null && rawUser.trim().length > 0) {
+    const check = validateGitHubUsername(rawUser);
+    if (check.valid) {
+      githubUser = check.trimmed;
+    } else {
+      invalidGithubUser = check.reason;
+    }
+  }
+
   return {
     fixtureId,
     focusPreset,
     pinnedTime,
     timeZoneOverride,
     freezeClock,
+    githubUser,
+    invalidGithubUser,
   };
 }

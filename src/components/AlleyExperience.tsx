@@ -7,6 +7,10 @@ import {
   DEMO_FIXTURE_MAP,
   type DemoFixtureId,
 } from "@/domain/activity/fixtures";
+import type { ActivityProfile } from "@/domain/activity/schema";
+import { mapGitHubProfileToActivity } from "@/domain/github/normalize";
+import { GitHubApiResponseSchema } from "@/domain/github/types";
+import { validateGitHubUsername } from "@/domain/github/username";
 import {
   FOCUS_PRESETS,
   parsePreviewParams,
@@ -33,7 +37,7 @@ import { AlleyViewport } from "./AlleyViewport";
 import { BottomHud } from "./BottomHud";
 import { InfoPanel } from "./InfoPanel";
 import { NoticeboardPanel } from "./NoticeboardPanel";
-import { TopHud } from "./TopHud";
+import { TopHud, type GitHubStatusBanner } from "./TopHud";
 
 /** Deterministic SSR-safe initial snapshot so static export never hits hydration mismatch */
 const SSR_DEFAULT_TIME: LocalTimeSnapshot = getLocalTimeSnapshot(
@@ -45,9 +49,19 @@ export function AlleyExperience() {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const pinnedTimeRef = useRef<Date | null>(null);
   const timeZonePrefRef = useRef<string | null>(null);
-  const hydratedRef = useRef(false);
+  const requestSeqRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+  const inFlightUserRef = useRef<string | null>(null);
+  const liveActivityRef = useRef<ActivityProfile | null>(null);
+  const shareTimerRef = useRef<number | null>(null);
 
   const [fixtureId, setFixtureId] = useState<DemoFixtureId>(DEFAULT_FIXTURE_ID);
+  const [liveActivity, setLiveActivity] = useState<ActivityProfile | null>(null);
+  const [usernameInput, setUsernameInput] = useState("");
+  const [githubLoading, setGithubLoading] = useState(false);
+  const [githubStatus, setGithubStatus] = useState<GitHubStatusBanner | null>(null);
+  const [shareNotice, setShareNotice] = useState<string | null>(null);
+
   const [preferredTimeZone, setPreferredTimeZone] = useState<string | null>(null);
   const [timeState, setTimeState] = useState<LocalTimeSnapshot>(SSR_DEFAULT_TIME);
   const [focusMode, setFocusMode] = useState(false);
@@ -72,8 +86,188 @@ export function AlleyExperience() {
 
   const lightingMode = timeState.lightingPeriod;
   timeZonePrefRef.current = preferredTimeZone;
+  liveActivityRef.current = liveActivity;
 
-  // Hydrate persisted user preferences, timezone, and safely validated preview query params after mount
+  const updateUrlUser = useCallback((canonicalUsername: string | null, pushHistory: boolean) => {
+    try {
+      const url = new URL(window.location.href);
+      if (canonicalUsername) {
+        url.searchParams.set("user", canonicalUsername);
+        url.searchParams.delete("fixture");
+      } else {
+        url.searchParams.delete("user");
+      }
+      const nextHref = url.pathname + url.search + url.hash;
+      if (pushHistory) {
+        window.history.pushState({ user: canonicalUsername }, "", nextHref);
+      } else {
+        window.history.replaceState({ user: canonicalUsername }, "", nextHref);
+      }
+    } catch {
+      // Ignore history API errors in restricted contexts
+    }
+  }, []);
+
+  const loadGitHubUser = useCallback(
+    async (
+      rawUsername: string,
+      options: { pushHistory?: boolean; isRefresh?: boolean; allowDuplicate?: boolean } = {},
+    ) => {
+      const { pushHistory = true, isRefresh = false, allowDuplicate = false } = options;
+      const check = validateGitHubUsername(rawUsername);
+      if (!check.valid) {
+        setGithubStatus({ kind: "error", message: check.reason });
+        return;
+      }
+
+      if (!allowDuplicate && inFlightUserRef.current === check.normalized) {
+        return;
+      }
+
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      inFlightUserRef.current = check.normalized;
+      const reqId = ++requestSeqRef.current;
+
+      setShareNotice(null);
+      setGithubLoading(true);
+      setGithubStatus({ kind: "loading", message: `Loading @${check.trimmed}...` });
+
+      try {
+        const res = await fetch(
+          `/api/github/contributions?username=${encodeURIComponent(check.normalized)}`,
+          { signal: controller.signal },
+        );
+
+        let rawJson: unknown;
+        try {
+          rawJson = await res.json();
+        } catch {
+          if (reqId !== requestSeqRef.current) return;
+          const prev = liveActivityRef.current;
+          if (isRefresh && prev && prev.username.toLowerCase() === check.normalized) {
+            setLiveActivity({ ...prev, stale: true });
+            setGithubStatus({
+              kind: "stale",
+              message: "Could not refresh GitHub data. Showing cached neighborhood.",
+            });
+          } else {
+            setGithubStatus({
+              kind: "error",
+              message: "Received an unexpected response from the GitHub API service.",
+            });
+          }
+          return;
+        }
+
+        if (reqId !== requestSeqRef.current) return;
+
+        const parsed = GitHubApiResponseSchema.safeParse(rawJson);
+        if (!parsed.success) {
+          setGithubStatus({
+            kind: "error",
+            message: "Received malformed contribution data. Please try again.",
+          });
+          return;
+        }
+
+        if (parsed.data.status === "ok") {
+          const activity = mapGitHubProfileToActivity(parsed.data.profile);
+          setLiveActivity(activity);
+          setUsernameInput(parsed.data.profile.username);
+          setFixturesOpen(false);
+          updateUrlUser(parsed.data.profile.username, pushHistory);
+
+          if (parsed.data.profile.stale) {
+            setGithubStatus({
+              kind: "stale",
+              message: `Showing recent cached data for @${parsed.data.profile.username} (GitHub temporarily unavailable).`,
+            });
+          } else if (parsed.data.profile.isEmptyHistory) {
+            setGithubStatus({
+              kind: "info",
+              message: `@${parsed.data.profile.username} has no public contributions recorded in this period.`,
+            });
+          } else {
+            setGithubStatus(null);
+          }
+          return;
+        }
+
+        // Handle explicit API error responses without fabricating zero/demo data
+        const prev = liveActivityRef.current;
+        if (isRefresh && prev && prev.username.toLowerCase() === check.normalized) {
+          setLiveActivity({ ...prev, stale: true });
+          setGithubStatus({
+            kind: "stale",
+            message: `${parsed.data.error} Showing last loaded data.`,
+          });
+        } else {
+          setGithubStatus({ kind: "error", message: parsed.data.error });
+        }
+      } catch (err) {
+        if (reqId !== requestSeqRef.current) return;
+        if (err instanceof Error && err.name === "AbortError") return;
+
+        const prev = liveActivityRef.current;
+        if (isRefresh && prev && prev.username.toLowerCase() === check.normalized) {
+          setLiveActivity({ ...prev, stale: true });
+          setGithubStatus({
+            kind: "stale",
+            message: "Network issue while refreshing. Showing last loaded data.",
+          });
+        } else {
+          setGithubStatus({
+            kind: "error",
+            message: "Network error while contacting GitHem API. Please try again.",
+          });
+        }
+      } finally {
+        if (reqId === requestSeqRef.current) {
+          inFlightUserRef.current = null;
+          setGithubLoading(false);
+        }
+      }
+    },
+    [updateUrlUser],
+  );
+
+  const handleReturnToDemo = useCallback(
+    (pushHistory = true) => {
+      abortRef.current?.abort();
+      inFlightUserRef.current = null;
+      requestSeqRef.current++;
+      setGithubLoading(false);
+      setLiveActivity(null);
+      setUsernameInput("");
+      setGithubStatus(null);
+      setShareNotice(null);
+      updateUrlUser(null, pushHistory);
+    },
+    [updateUrlUser],
+  );
+
+  const handleShareLink = useCallback(async () => {
+    const active = liveActivityRef.current;
+    if (!active) return;
+    const shareUrl = `${window.location.origin}${window.location.pathname}?user=${encodeURIComponent(active.username)}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setShareNotice(`Copied link for @${active.username}`);
+    } catch {
+      setShareNotice(`Share link: ?user=${active.username}`);
+    }
+    if (shareTimerRef.current !== null) {
+      window.clearTimeout(shareTimerRef.current);
+    }
+    shareTimerRef.current = window.setTimeout(() => {
+      setShareNotice(null);
+      shareTimerRef.current = null;
+    }, 2400);
+  }, []);
+
+  // Hydrate persisted preferences, timezone, safe preview params, and optional ?user= deep link
   useEffect(() => {
     try {
       const preview = parsePreviewParams(window.location.search);
@@ -116,14 +310,44 @@ export function AlleyExperience() {
       if (storedNote && storedNote.trim().length > 0) {
         setNoticeboardMessage(storedNote.trim().slice(0, 180));
       }
+
+      if (preview.githubUser) {
+        setUsernameInput(preview.githubUser);
+        void loadGitHubUser(preview.githubUser, { pushHistory: false });
+      } else if (preview.invalidGithubUser) {
+        setGithubStatus({ kind: "error", message: preview.invalidGithubUser });
+      }
     } catch {
       setTimeState(getLocalTimeSnapshot(new Date(), null));
-    } finally {
-      hydratedRef.current = true;
     }
+
+    return () => {
+      abortRef.current?.abort();
+      if (shareTimerRef.current !== null) {
+        window.clearTimeout(shareTimerRef.current);
+      }
+    };
     // Run strictly once on mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Support browser back/forward navigation across ?user= profiles and demo mode
+  useEffect(() => {
+    const onPopState = () => {
+      const preview = parsePreviewParams(window.location.search);
+      if (preview.githubUser) {
+        setUsernameInput(preview.githubUser);
+        void loadGitHubUser(preview.githubUser, { pushHistory: false, allowDuplicate: true });
+      } else {
+        handleReturnToDemo(false);
+        if (preview.invalidGithubUser) {
+          setGithubStatus({ kind: "error", message: preview.invalidGithubUser });
+        }
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [handleReturnToDemo, loadGitHubUser]);
 
   // Schedule automatic lighting updates strictly at the next local-hour boundary (no polling).
   // Also recalculate when returning to a visible tab or refocusing the window.
@@ -162,7 +386,6 @@ export function AlleyExperience() {
       timerId = window.setTimeout(refreshAndSchedule, delayMs);
     };
 
-    // Only arm timer once initial mount hydration has read URL params and stored timezone
     const bootstrapId = window.setTimeout(refreshAndSchedule, 0);
 
     const onVisibility = () => {
@@ -254,7 +477,7 @@ export function AlleyExperience() {
     }
   }, []);
 
-  const activity = DEMO_FIXTURE_MAP[fixtureId];
+  const activity = liveActivity ?? DEMO_FIXTURE_MAP[fixtureId];
   // Derive daily scene seed strictly from the selected timezone's local calendar date (never hour)
   const scene = useMemo(
     () =>
@@ -387,6 +610,8 @@ export function AlleyExperience() {
       ref={rootRef}
       data-testid="alley-experience"
       data-focus-mode={focusMode ? "true" : "false"}
+      data-mode={liveActivity ? "live" : "demo"}
+      data-active-user={liveActivity?.username ?? ""}
       data-timezone={timeState.timeZone}
       data-local-date={timeState.isoDate}
       data-lighting={lightingMode}
@@ -395,7 +620,7 @@ export function AlleyExperience() {
     >
       <AlleyViewport
         scene={scene}
-        fixtureId={fixtureId}
+        fixtureId={liveActivity ? `github:${liveActivity.username}` : fixtureId}
         camera={camera}
         viewportW={viewport.width}
         viewportH={viewport.height}
@@ -421,11 +646,30 @@ export function AlleyExperience() {
           <TopHud
             lightingMode={lightingMode}
             timeState={timeState}
+            isDemoData={!liveActivity}
+            activeUsername={liveActivity?.username ?? null}
+            isStaleData={Boolean(liveActivity?.stale)}
+            usernameInput={usernameInput}
+            githubLoading={githubLoading}
+            githubStatus={githubStatus}
+            shareNotice={shareNotice}
             isFullscreen={isFullscreen}
             fullscreenNotice={fullscreenNotice}
             infoOpen={infoOpen}
             noticeboardOpen={noticeboardOpen}
             showCreatorCredit={showCreatorCredit}
+            onUsernameInputChange={setUsernameInput}
+            onSubmitUsername={(raw) => {
+              void loadGitHubUser(raw, { pushHistory: true });
+            }}
+            onReturnToDemo={() => handleReturnToDemo(true)}
+            onShareLink={() => {
+              void handleShareLink();
+            }}
+            onDismissStatus={() => {
+              setGithubStatus(null);
+              setShareNotice(null);
+            }}
             onToggleFullscreen={handleToggleFullscreen}
             onEnterFocusMode={() => {
               setInfoOpen(false);
@@ -472,9 +716,22 @@ export function AlleyExperience() {
             camera={camera}
             summaryOpen={summaryOpen}
             fixturesOpen={fixturesOpen}
+            githubLoading={githubLoading}
             onToggleSummary={() => setSummaryOpen((prev) => !prev)}
             onToggleFixtures={() => setFixturesOpen((prev) => !prev)}
             onSelectFixture={setFixtureId}
+            onRefreshGitHub={
+              liveActivity
+                ? () => {
+                    void loadGitHubUser(liveActivity.username, {
+                      pushHistory: false,
+                      isRefresh: true,
+                      allowDuplicate: true,
+                    });
+                  }
+                : undefined
+            }
+            onReturnToDemo={liveActivity ? () => handleReturnToDemo(true) : undefined}
             onZoomIn={handleZoomIn}
             onZoomOut={handleZoomOut}
             onFit={handleFit}

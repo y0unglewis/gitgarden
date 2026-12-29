@@ -14,9 +14,12 @@ interface BottomHudProps {
   camera: CameraState;
   summaryOpen: boolean;
   fixturesOpen: boolean;
+  githubLoading?: boolean;
   onToggleSummary: () => void;
   onToggleFixtures: () => void;
   onSelectFixture: (id: DemoFixtureId) => void;
+  onRefreshGitHub?: () => void;
+  onReturnToDemo?: () => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onFit: () => void;
@@ -31,9 +34,12 @@ export function BottomHud({
   camera,
   summaryOpen,
   fixturesOpen,
+  githubLoading = false,
   onToggleSummary,
   onToggleFixtures,
   onSelectFixture,
+  onRefreshGitHub,
+  onReturnToDemo,
   onZoomIn,
   onZoomOut,
   onFit,
@@ -41,9 +47,11 @@ export function BottomHud({
 }: BottomHudProps) {
   const isNight = lightingMode === "night" || lightingMode === "dusk";
   const isUnavailable = activity.availability === "unavailable";
+  const isLive = !activity.isDemoData;
   const surface = isNight ? "hud-night" : "hud-day";
   const muted = isNight ? "text-[#a99f91]" : "text-[#635042]";
   const maxDaily = Math.max(1, ...activity.recentDailyContributions.map((d) => d.count));
+  const updatedLabel = isLive ? activity.referenceTimestamp.slice(0, 16).replace("T", " ") + " UTC" : null;
 
   const btnIdle = isNight
     ? "border-[#3c4a66] bg-[#1e2638]/75 text-[#d9d0c0] hover:bg-[#2a344c]"
@@ -55,10 +63,10 @@ export function BottomHud({
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col gap-2 p-2.5 sm:flex-row sm:items-end sm:justify-between sm:p-4">
-      {/* Bottom Left: Collapsible Activity Summary + Demo Scenarios */}
+      {/* Bottom Left: Collapsible Activity Summary + Demo Scenarios (hidden in live mode) */}
       <div className="pointer-events-auto flex max-w-[min(100%,420px)] flex-col gap-1.5">
-        {/* Expandable Demo Fixtures Panel */}
-        {fixturesOpen && (
+        {/* Expandable Demo Fixtures Panel (demo mode only) */}
+        {!isLive && fixturesOpen && (
           <div
             role="region"
             aria-label="Demo activity scenarios"
@@ -103,7 +111,12 @@ export function BottomHud({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className={`font-mono text-[10px] uppercase tracking-wider ${muted}`}>
-                  @{activity.username} - Demo Data
+                  @{activity.username} -{" "}
+                  {isLive
+                    ? activity.stale
+                      ? "Cached GitHub Data (Stale)"
+                      : "Public GitHub Data"
+                    : "Demo Data"}
                 </p>
                 <h2 className="font-serif text-sm font-semibold">{activity.label}</h2>
               </div>
@@ -115,7 +128,7 @@ export function BottomHud({
             <dl className="mt-2.5 grid grid-cols-4 gap-2 border-t border-current/15 pt-2">
               <div>
                 <dt className={`font-mono text-[9px] uppercase tracking-wide ${muted}`}>
-                  Recent Contributions
+                  {isLive ? "14d Contribs" : "Recent Contributions"}
                 </dt>
                 <dd
                   data-testid="summary-contribution-count"
@@ -124,11 +137,27 @@ export function BottomHud({
                   {isUnavailable ? "Unavailable" : activity.recentContributionCount}
                 </dd>
               </div>
+              {isLive ? (
+                <div>
+                  <dt className={`font-mono text-[9px] uppercase tracking-wide ${muted}`}>
+                    Past Year
+                  </dt>
+                  <dd
+                    data-testid="summary-total-contributions"
+                    className="mt-0.5 font-mono text-sm font-semibold"
+                  >
+                    {activity.totalPeriodContributions ?? "-"}
+                  </dd>
+                </div>
+              ) : null}
               <div>
                 <dt className={`font-mono text-[9px] uppercase tracking-wide ${muted}`}>
                   Streak
                 </dt>
-                <dd className="mt-0.5 font-mono text-sm font-semibold">
+                <dd
+                  data-testid="summary-streak-count"
+                  className="mt-0.5 font-mono text-sm font-semibold"
+                >
                   {isUnavailable ? "-" : `${activity.currentStreakDays}d`}
                 </dd>
               </div>
@@ -140,20 +169,22 @@ export function BottomHud({
                   {isUnavailable ? "-" : `${activity.longestStreakDays}d`}
                 </dd>
               </div>
-              <div>
-                <dt className={`font-mono text-[9px] uppercase tracking-wide ${muted}`}>
-                  Data
-                </dt>
-                <dd
-                  data-testid="summary-availability"
-                  className="mt-0.5 text-xs font-medium capitalize"
-                >
-                  {activity.availability}
-                </dd>
-              </div>
+              {!isLive ? (
+                <div>
+                  <dt className={`font-mono text-[9px] uppercase tracking-wide ${muted}`}>
+                    Data
+                  </dt>
+                  <dd
+                    data-testid="summary-availability"
+                    className="mt-0.5 text-xs font-medium capitalize"
+                  >
+                    {activity.availability}
+                  </dd>
+                </div>
+              ) : null}
             </dl>
 
-            {!isUnavailable && (
+            {!isUnavailable && activity.recentDailyContributions.length > 0 && (
               <div
                 className="mt-2.5 flex h-6 items-end gap-0.5"
                 aria-label="14-day contribution bar chart"
@@ -179,6 +210,36 @@ export function BottomHud({
                 })}
               </div>
             )}
+
+            {isLive && (
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-current/15 pt-1.5 text-[10px]">
+                <span className={`font-mono ${muted}`}>
+                  {updatedLabel ? `Updated ${updatedLabel}` : "Public contributions (not commits)"}
+                </span>
+                <div className="flex items-center gap-1">
+                  {onRefreshGitHub && (
+                    <button
+                      type="button"
+                      data-testid="refresh-github-btn"
+                      disabled={githubLoading}
+                      onClick={onRefreshGitHub}
+                      className={`min-h-[26px] rounded-sm border px-2 py-0.5 font-mono text-[10px] font-medium disabled:opacity-60 ${btnIdle}`}
+                    >
+                      {githubLoading ? "..." : "Refresh"}
+                    </button>
+                  )}
+                  {onReturnToDemo && (
+                    <button
+                      type="button"
+                      onClick={onReturnToDemo}
+                      className={`min-h-[26px] rounded-sm border px-2 py-0.5 font-mono text-[10px] font-medium ${btnIdle}`}
+                    >
+                      Demo
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </section>
         )}
 
@@ -195,17 +256,19 @@ export function BottomHud({
           >
             {activity.shortLabel}
           </button>
-          <button
-            type="button"
-            data-testid="toggle-fixtures-btn"
-            aria-expanded={fixturesOpen}
-            onClick={onToggleFixtures}
-            className={`min-h-[36px] sm:min-h-[28px] rounded-sm border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-              fixturesOpen ? btnActive : btnIdle
-            }`}
-          >
-            Scenarios
-          </button>
+          {!isLive && (
+            <button
+              type="button"
+              data-testid="toggle-fixtures-btn"
+              aria-expanded={fixturesOpen}
+              onClick={onToggleFixtures}
+              className={`min-h-[36px] sm:min-h-[28px] rounded-sm border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                fixturesOpen ? btnActive : btnIdle
+              }`}
+            >
+              Scenarios
+            </button>
+          )}
         </div>
       </div>
 

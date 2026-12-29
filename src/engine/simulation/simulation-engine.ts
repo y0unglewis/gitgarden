@@ -96,7 +96,7 @@ export function getPopulationProfile(tier: ActivityTier, hasLongStreak: boolean)
   }
   if (tier === "low") {
     return {
-      targetVisitors: 4,
+      targetVisitors: hasLongStreak ? 5 : 4,
       targetStudents: 1,
       maxTraffic: 1,
       activeStorefronts: {
@@ -110,7 +110,7 @@ export function getPopulationProfile(tier: ActivityTier, hasLongStreak: boolean)
   }
   if (tier === "medium") {
     return {
-      targetVisitors: 7,
+      targetVisitors: hasLongStreak ? 8 : 7,
       targetStudents: 2,
       maxTraffic: 2,
       activeStorefronts: {

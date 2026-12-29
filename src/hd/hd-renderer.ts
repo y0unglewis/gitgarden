@@ -1,3 +1,4 @@
+import { vehicleLamps } from "./hd-vehicle";
 import type { InteractiveSpot, LightingMode, OverheadWire } from "@/engine/scene-types";
 import { computeDrawRect, type CameraState } from "@/renderer/camera";
 import {
@@ -99,38 +100,25 @@ function drawVehicleHeadlightCone(
   lightingMode: LightingMode,
 ): void {
   if (lightingMode !== "dusk" && lightingMode !== "night") return;
-  const isMovingRider =
-    entity.spriteId === "hd_rider_scooter" || entity.spriteId === "hd_rider_delivery";
-  const isBus =
-    entity.spriteId === "hd_city_bus_closed" || entity.spriteId === "hd_city_bus_open";
-  if (!isMovingRider && !isBus) return;
+  const lamps = vehicleLamps(entity);
   const sheet = atlas.sheets.hdGroundFg;
-  if (!sheet) return;
-  const coneMeta = getHdSpriteMeta("hd_headlight_cone");
-  const facingEast = Boolean(entity.flipX) && !isBus;
-  const lampX = isBus ? Math.round(entity.x - 98) : facingEast ? Math.round(entity.x + 32) : Math.round(entity.x - 32);
-  const lampY = isBus ? Math.round(entity.y - 20) : Math.round(entity.y - 16);
+  if (!lamps || !sheet) return;
+  const cone = getHdSpriteMeta("hd_headlight_cone");
+  const night = lightingMode === "night";
 
   ctx.save();
   ctx.globalCompositeOperation = "screen";
-  ctx.globalAlpha = lightingMode === "night" ? 0.62 : 0.36;
-  if (facingEast) {
-    ctx.translate(lampX + coneMeta.w, Math.round(lampY - coneMeta.anchorY));
-    ctx.scale(-1, 1);
-    ctx.drawImage(sheet, coneMeta.x, coneMeta.y, coneMeta.w, coneMeta.h, 0, 0, coneMeta.w, coneMeta.h);
-  } else {
-    ctx.drawImage(
-      sheet,
-      coneMeta.x,
-      coneMeta.y,
-      coneMeta.w,
-      coneMeta.h,
-      Math.round(lampX - coneMeta.anchorX),
-      Math.round(lampY - coneMeta.anchorY),
-      coneMeta.w,
-      coneMeta.h,
-    );
-  }
+  ctx.globalAlpha = night ? 0.62 : 0.36;
+  // The cone art points west with its apex on the anchor.
+  ctx.translate(lamps.head.x, lamps.head.y);
+  ctx.scale(-lamps.forward, 1);
+  ctx.drawImage(sheet, cone.x, cone.y, cone.w, cone.h, -cone.anchorX, -cone.anchorY, cone.w, cone.h);
+  ctx.restore();
+
+  ctx.save();
+  ctx.globalAlpha = night ? 0.85 : 0.6;
+  ctx.fillStyle = "#e0483a";
+  ctx.fillRect(lamps.tail.x - 2, lamps.tail.y - 2, 4, 4);
   ctx.restore();
 }
 

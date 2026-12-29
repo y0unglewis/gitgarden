@@ -1,5 +1,5 @@
 /**
- * Independent, pure camera system for the expanded 960x540 GitHẻm world.
+ * Independent, pure camera system for the expanded 960x540 GitHem world.
  * Zero DOM/React dependencies — deterministic and unit-testable.
  */
 export interface CameraState {
@@ -71,35 +71,41 @@ export function createDefaultCamera(
   const aspect = safeW / safeH;
   const fitZoom = computeFitZoom(safeW, safeH, worldW, worldH);
   const heightFillZoom = safeH / worldH;
-  const widthFillZoom = safeW / worldW;
 
   let targetZoom = fitZoom;
 
-  if (aspect >= 1.35 && aspect <= 1.95) {
-    // Standard desktop / laptop (1920x1080 -> exact 2x integer zoom; 1366x768 -> crisp fill)
+  if (aspect >= 1.3) {
+    // Landscape desktop, laptop, ultrawide, and tablet landscape:
+    // Keep all 7 landmarks unclipped (exact 2x integer zoom on 1920x1080)
     const exactInt = Math.floor(heightFillZoom);
     if (Math.abs(exactInt * worldW - safeW) <= 4 && Math.abs(exactInt * worldH - safeH) <= 4) {
       targetZoom = exactInt;
     } else {
-      targetZoom = Math.max(widthFillZoom, heightFillZoom);
+      targetZoom = fitZoom;
     }
-  } else if (aspect > 1.95) {
-    // Ultrawide (e.g. 2560x1080): crisp centered integer zoom when possible, avoiding cropped vertical framing
-    const intFit = Math.floor(heightFillZoom);
-    targetZoom = intFit >= 1 ? intFit : heightFillZoom;
-  } else if (safeW >= 900) {
-    // Tablet landscape (e.g. 1024x768)
-    targetZoom = Math.min(2, Math.max(fitZoom, heightFillZoom));
-  } else {
-    // Portrait tablet & mobile (e.g. 768x1024, 375x812): show immersive street slice centered on café
-    targetZoom = Math.max(fitZoom, Math.min(1.5, heightFillZoom * 0.92));
+    return clampCamera(
+      {
+        zoom: targetZoom,
+        centerX: worldW / 2,
+        centerY: worldH / 2,
+        isFitMode: Math.abs(targetZoom - fitZoom) < 0.005,
+      },
+      safeW,
+      safeH,
+      worldW,
+      worldH,
+    );
   }
+
+  // Portrait tablet & mobile (e.g. 768x1024, 375x812):
+  // Fill full viewport height cleanly with zero vertical gaps, centered on Cà Phê Hẻm
+  targetZoom = Math.min(WORLD_MAX_ZOOM, Math.max(fitZoom, heightFillZoom));
 
   return clampCamera(
     {
       zoom: targetZoom,
       centerX: DEFAULT_CAFE_FOCUS_X,
-      centerY: aspect < 1.35 ? DEFAULT_CAFE_FOCUS_Y : worldH / 2,
+      centerY: worldH / 2,
       isFitMode: Math.abs(targetZoom - fitZoom) < 0.005,
     },
     safeW,
@@ -263,4 +269,73 @@ export function computeDrawRect(
   const x = Math.round(viewportW / 2 - camera.centerX * camera.zoom);
   const y = Math.round(viewportH / 2 - camera.centerY * camera.zoom);
   return { x, y, width, height };
+}
+
+export function screenToWorld(
+  screenX: number,
+  screenY: number,
+  camera: CameraState,
+  viewportW: number,
+  viewportH: number,
+  worldW: number,
+  worldH: number,
+): { x: number; y: number } {
+  const rect = computeDrawRect(camera, viewportW, viewportH, worldW, worldH);
+  return {
+    x: (screenX - rect.x) / camera.zoom,
+    y: (screenY - rect.y) / camera.zoom,
+  };
+}
+
+export function worldToScreen(
+  worldX: number,
+  worldY: number,
+  camera: CameraState,
+  viewportW: number,
+  viewportH: number,
+  worldW: number,
+  worldH: number,
+): { x: number; y: number } {
+  const rect = computeDrawRect(camera, viewportW, viewportH, worldW, worldH);
+  return {
+    x: rect.x + worldX * camera.zoom,
+    y: rect.y + worldY * camera.zoom,
+  };
+}
+
+export interface HitBox {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Hit-tests world-space interactive objects accurately across any camera zoom or pan state.
+ */
+export function hitTestInteractiveSpots<T extends HitBox>(
+  screenX: number,
+  screenY: number,
+  spots: readonly T[],
+  camera: CameraState,
+  viewportW: number,
+  viewportH: number,
+  worldW: number,
+  worldH: number,
+  paddingWorldPx = 4,
+): T | null {
+  const pt = screenToWorld(screenX, screenY, camera, viewportW, viewportH, worldW, worldH);
+  for (let i = spots.length - 1; i >= 0; i--) {
+    const spot = spots[i]!;
+    if (
+      pt.x >= spot.x - paddingWorldPx &&
+      pt.x <= spot.x + spot.width + paddingWorldPx &&
+      pt.y >= spot.y - paddingWorldPx &&
+      pt.y <= spot.y + spot.height + paddingWorldPx
+    ) {
+      return spot;
+    }
+  }
+  return null;
 }

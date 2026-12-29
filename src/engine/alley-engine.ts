@@ -6,25 +6,28 @@ import {
 import type { ActivityProfile, ActivityThresholds } from "@/domain/activity/schema";
 import { sortSceneEntities } from "./depth-sort";
 import {
-  PEDESTRIAN_SLOTS,
   SCENE_CAPS,
   SEATING_CLUSTERS,
-  STANDING_SLOTS,
   VEHICLE_SLOTS,
 } from "./layout";
-import { createRng, hashSeed } from "./prng";
+import { createRng } from "./prng";
+import { deriveSceneSeeds } from "./seed";
 import type {
   AlleySceneModel,
+  InteractiveSpot,
   LightSource,
   LightingMode,
   OverheadWire,
   SceneEntity,
+  SceneWaypoint,
 } from "./scene-types";
 import { buildGroundTilemap, SCENE_HEIGHT, SCENE_WIDTH, TILE_SIZE } from "./tilemap";
 
 export interface BuildAlleySceneOptions {
   lightingMode?: LightingMode;
   thresholds?: ActivityThresholds;
+  /** Optional explicit YYYY-MM-DD calendar date for deterministic daily variation */
+  calendarDate?: string;
 }
 
 const VEHICLE_POOL: readonly SpriteId[] = [
@@ -37,41 +40,44 @@ const VEHICLE_POOL: readonly SpriteId[] = [
   "bicycle_red",
 ];
 
-const SEATED_POOL: readonly SpriteId[] = [
-  "char_seated_a",
-  "char_seated_b",
-  "char_seated_c",
-];
-
-const PEDESTRIAN_POOL: readonly SpriteId[] = [
-  "char_pedestrian_a",
-  "char_pedestrian_b",
-];
-
 /** Center world anchor of Cà Phê Hẻm for camera framing */
 export const CAFE_FOCUS_POINT = { x: 448, y: 340 } as const;
 
+/** World anchor & hitbox for the interactive neighborhood noticeboard */
+export const NOTICEBOARD_ANCHOR = { x: 342, y: 374 } as const;
+
 function buildOverheadWires(): OverheadWire[] {
   return [
-    // Upper Saigon utility wires draped along high rooflines — every shop sign stays 100% legible!
-    { id: "wire_1", x0: 0, y0: 158, x1: 754, y1: 214, sag: 14, color: "#1d222b", thickness: 1 },
-    { id: "wire_2", x0: 0, y0: 164, x1: 758, y1: 215, sag: 10, color: "#2d3440", thickness: 1 },
-    { id: "wire_3", x0: 122, y0: 184, x1: 760, y1: 216, sag: 9, color: "#262c36", thickness: 1 },
-    { id: "wire_4", x0: 274, y0: 170, x1: 762, y1: 216, sag: 11, color: "#1d222b", thickness: 1 },
-    { id: "wire_5", x0: 534, y0: 194, x1: 766, y1: 228, sag: 8, color: "#2d3440", thickness: 1 },
-    { id: "wire_6", x0: 766, y0: 216, x1: 932, y1: 218, sag: 10, color: "#1d222b", thickness: 2 },
-    { id: "wire_7", x0: 768, y0: 224, x1: 936, y1: 224, sag: 8, color: "#2a303b", thickness: 1 },
-    { id: "wire_8", x0: 932, y0: 218, x1: 960, y1: 214, sag: 4, color: "#1d222b", thickness: 1 },
+    // Upper Saigon utility wires draped cleanly above Residence No. 17's study window between Komorebi eaves and HCMUTE column edge
+    { id: "wire_1", x0: 0, y0: 152, x1: 750, y1: 150, sag: 9, color: "#1d222b", thickness: 1 },
+    { id: "wire_2", x0: 0, y0: 157, x1: 750, y1: 155, sag: 8, color: "#2d3440", thickness: 1 },
+    { id: "wire_3", x0: 118, y0: 162, x1: 750, y1: 160, sag: 7, color: "#262c36", thickness: 1 },
+    { id: "wire_4", x0: 252, y0: 154, x1: 750, y1: 156, sag: 8, color: "#1d222b", thickness: 1 },
   ];
 }
 
-function buildStaticArchitecture(cafeOpen: boolean): SceneEntity[] {
+function buildWaypoints(): SceneWaypoint[] {
+  return [
+    { id: "hcmute_gate_entry", kind: "campus_entry", x: 840, y: 356 },
+    { id: "hcmute_gate_exit", kind: "campus_exit", x: 840, y: 404 },
+    { id: "hcmute_bike_park", kind: "bike_parking", x: 924, y: 382 },
+    { id: "komorebi_entry", kind: "shop_entry", x: 84, y: 358 },
+    { id: "taphoa_entry", kind: "shop_entry", x: 186, y: 358 },
+    { id: "cafe_patio_entry", kind: "shop_entry", x: 440, y: 392 },
+    { id: "suaxe_entry", kind: "shop_entry", x: 590, y: 358 },
+    { id: "hem18_mouth", kind: "alley_mouth", x: 688, y: 368 },
+    { id: "street_west_end", kind: "street_edge", x: 16, y: 498 },
+    { id: "street_east_end", kind: "street_edge", x: 944, y: 498 },
+  ];
+}
+
+function buildStaticArchitecture(cafeOpen: boolean, room17Lit: boolean): SceneEntity[] {
   const groundY = 348;
   const entities: SceneEntity[] = [
-    // --- 7 Visually Distinct Neighborhood Buildings + Receding Hẻm 18 ---
+    // --- 7 Distinct Neighborhood Locations summing cleanly to 960 px ---
     {
-      id: "arch_res_left",
-      spriteId: "bldg_residence_left",
+      id: "arch_komorebi",
+      spriteId: "bldg_komorebi",
       category: "architecture",
       renderPass: "architecture",
       x: 0,
@@ -84,20 +90,31 @@ function buildStaticArchitecture(cafeOpen: boolean): SceneEntity[] {
       spriteId: "bldg_tap_hoa",
       category: "architecture",
       renderPass: "architecture",
-      x: 124,
+      x: 118,
       y: groundY,
       sortY: 10,
       layerOrder: 0,
     },
     {
-      id: "arch_infill_banhmi",
-      spriteId: "bldg_infill_banhmi",
+      id: "arch_residence_17",
+      spriteId: "bldg_residence_17",
       category: "architecture",
       renderPass: "architecture",
-      x: 272,
+      x: 252,
       y: groundY,
       sortY: 10,
       layerOrder: 0,
+    },
+    // Residence No. 17 upstairs study room interior (unlit or softly lit — NO live coding claim!)
+    {
+      id: "arch_res17_room",
+      spriteId: room17Lit ? "res17_room_lit" : "res17_room_unlit",
+      category: room17Lit ? "emissive" : "architecture",
+      renderPass: "architecture",
+      x: 271,
+      y: 185,
+      sortY: 15,
+      layerOrder: 4,
     },
     {
       id: "arch_townhouse_cafe",
@@ -124,43 +141,23 @@ function buildStaticArchitecture(cafeOpen: boolean): SceneEntity[] {
       spriteId: "side_alley_receding",
       category: "architecture",
       renderPass: "architecture",
-      x: 670,
+      x: 654,
       y: groundY,
       sortY: 8,
       layerOrder: 0,
     },
     {
-      id: "arch_corner_right",
-      spriteId: "bldg_corner_right",
+      id: "arch_hcmute_campus",
+      spriteId: "bldg_hcmute_campus",
       category: "architecture",
       renderPass: "architecture",
-      x: 746,
-      y: groundY,
-      sortY: 10,
-      layerOrder: 0,
-    },
-    {
-      id: "arch_edge_right",
-      spriteId: "bldg_edge_right",
-      category: "architecture",
-      renderPass: "architecture",
-      x: 870,
+      x: 722,
       y: groundY,
       sortY: 10,
       layerOrder: 0,
     },
 
     // --- Rooftop Water Tanks & Yagi TV Antennas ---
-    {
-      id: "arch_water_tank_left",
-      spriteId: "rooftop_water_tank",
-      category: "architecture",
-      renderPass: "architecture",
-      x: 58,
-      y: 152,
-      sortY: 12,
-      layerOrder: 1,
-    },
     {
       id: "arch_water_tank_cafe",
       spriteId: "rooftop_water_tank",
@@ -172,12 +169,12 @@ function buildStaticArchitecture(cafeOpen: boolean): SceneEntity[] {
       layerOrder: 1,
     },
     {
-      id: "arch_antenna_left",
+      id: "arch_antenna_res17",
       spriteId: "rooftop_antenna",
       category: "architecture",
       renderPass: "architecture",
-      x: 104,
-      y: 150,
+      x: 300,
+      y: 158,
       sortY: 12,
       layerOrder: 1,
     },
@@ -191,18 +188,8 @@ function buildStaticArchitecture(cafeOpen: boolean): SceneEntity[] {
       sortY: 12,
       layerOrder: 1,
     },
-    {
-      id: "arch_antenna_right",
-      spriteId: "rooftop_antenna",
-      category: "architecture",
-      renderPass: "architecture",
-      x: 832,
-      y: 146,
-      sortY: 12,
-      layerOrder: 1,
-    },
 
-    // --- Café Signage, Wall Calendar & Hanging Grocery Baskets ---
+    // --- Café Signage, Seal Emblem, Wall Calendar, Wall Clock, Baskets, Laundry ---
     {
       id: "arch_cafe_signboard",
       spriteId: "cafe_signboard",
@@ -211,6 +198,16 @@ function buildStaticArchitecture(cafeOpen: boolean): SceneEntity[] {
       x: 440,
       y: 288,
       sortY: 20,
+      layerOrder: 3,
+    },
+    {
+      id: "arch_seal_emblem",
+      spriteId: "seal_cafe_emblem",
+      category: "detail",
+      renderPass: "architecture",
+      x: 525,
+      y: 304,
+      sortY: 19,
       layerOrder: 3,
     },
     {
@@ -224,11 +221,21 @@ function buildStaticArchitecture(cafeOpen: boolean): SceneEntity[] {
       layerOrder: 2,
     },
     {
+      id: "arch_wall_clock",
+      spriteId: "wall_clock",
+      category: "detail",
+      renderPass: "architecture",
+      x: 492,
+      y: 316,
+      sortY: 17,
+      layerOrder: 2,
+    },
+    {
       id: "arch_hanging_baskets",
       spriteId: "hanging_baskets",
       category: "detail",
       renderPass: "architecture",
-      x: 232,
+      x: 214,
       y: 280,
       sortY: 18,
       layerOrder: 2,
@@ -239,31 +246,54 @@ function buildStaticArchitecture(cafeOpen: boolean): SceneEntity[] {
       category: "prop",
       renderPass: "architecture",
       x: 520,
-      y: 316,
+      y: 322,
       sortY: 18,
       layerOrder: 2,
       staticFrame: cafeOpen ? undefined : 0,
     },
-
-    // --- Night-Mode Emissive Lit Residential Windows Across Neighborhood ---
     {
-      id: "emissive_res_l1",
-      spriteId: "window_lit_warm_sm",
+      id: "arch_balcony_laundry",
+      spriteId: "balcony_laundry",
+      category: "detail",
+      renderPass: "architecture",
+      x: 472,
+      y: 266,
+      sortY: 21,
+      layerOrder: 4,
+    },
+
+    // --- Dappled daytime sunlight beneath Komorebi tree (木漏れ日) ---
+    {
+      id: "fx_komorebi_dapple",
+      spriteId: "komorebi_dapple",
+      category: "fx",
+      renderPass: "architecture",
+      x: 6,
+      y: 374,
+      sortY: 24,
+      layerOrder: 5,
+      dayOnly: true,
+    },
+
+    // --- Night-Mode Emissive Lit Windows & Interiors ---
+    {
+      id: "emissive_komorebi_glow",
+      spriteId: "komorebi_interior_lit",
       category: "emissive",
       renderPass: "architecture",
-      x: 19,
-      y: 181,
+      x: 12,
+      y: 280,
       sortY: 14,
       layerOrder: 4,
       nightOnly: true,
     },
     {
-      id: "emissive_res_l2",
-      spriteId: "window_lit_warm_sm",
+      id: "emissive_komorebi_up",
+      spriteId: "window_lit_warm_lg",
       category: "emissive",
       renderPass: "architecture",
-      x: 73,
-      y: 237,
+      x: 68,
+      y: 200,
       sortY: 14,
       layerOrder: 4,
       nightOnly: true,
@@ -273,19 +303,8 @@ function buildStaticArchitecture(cafeOpen: boolean): SceneEntity[] {
       spriteId: "window_lit_cool",
       category: "emissive",
       renderPass: "architecture",
-      x: 146,
+      x: 136,
       y: 206,
-      sortY: 14,
-      layerOrder: 4,
-      nightOnly: true,
-    },
-    {
-      id: "emissive_infill_win",
-      spriteId: "window_lit_warm_sm",
-      category: "emissive",
-      renderPass: "architecture",
-      x: 294,
-      y: 194,
       sortY: 14,
       layerOrder: 4,
       nightOnly: true,
@@ -306,41 +325,19 @@ function buildStaticArchitecture(cafeOpen: boolean): SceneEntity[] {
       spriteId: "window_lit_cool",
       category: "emissive",
       renderPass: "architecture",
-      x: 569,
+      x: 562,
       y: 214,
       sortY: 14,
       layerOrder: 4,
       nightOnly: true,
     },
     {
-      id: "emissive_corner_r1",
-      spriteId: "window_lit_warm_sm",
+      id: "emissive_hcmute_glass",
+      spriteId: "hcmute_lit_windows",
       category: "emissive",
       renderPass: "architecture",
-      x: 781,
-      y: 177,
-      sortY: 14,
-      layerOrder: 4,
-      nightOnly: true,
-    },
-    {
-      id: "emissive_corner_r2",
-      spriteId: "window_lit_warm_sm",
-      category: "emissive",
-      renderPass: "architecture",
-      x: 825,
-      y: 233,
-      sortY: 14,
-      layerOrder: 4,
-      nightOnly: true,
-    },
-    {
-      id: "emissive_edge_r",
-      spriteId: "window_lit_cool",
-      category: "emissive",
-      renderPass: "architecture",
-      x: 898,
-      y: 208,
+      x: 750,
+      y: 134,
       sortY: 14,
       layerOrder: 4,
       nightOnly: true,
@@ -373,44 +370,110 @@ function buildStaticArchitecture(cafeOpen: boolean): SceneEntity[] {
     layerOrder: 0,
   });
 
-  // Two Saigon concrete utility poles flanking the right street & edge
-  entities.push(
-    {
-      id: "prop_utility_pole_1",
-      spriteId: "utility_pole",
-      category: "architecture",
-      renderPass: "ySorted",
-      x: 758,
-      y: 368,
-      sortY: 368,
-      layerOrder: 1,
-    },
-    {
-      id: "prop_utility_pole_2",
-      spriteId: "utility_pole",
-      category: "architecture",
-      renderPass: "ySorted",
-      x: 930,
-      y: 368,
-      sortY: 368,
-      layerOrder: 1,
-    },
-  );
+  // Wall-mounted Vietnamese utility meter beside Residence No. 17
+  entities.push({
+    id: "arch_utility_meter",
+    spriteId: "utility_meter",
+    category: "detail",
+    renderPass: "architecture",
+    x: 256,
+    y: 308,
+    sortY: 16,
+    layerOrder: 2,
+  });
+
+  // Saigon concrete utility pole beside Hẻm 18 & HCMUTE entrance
+  entities.push({
+    id: "prop_utility_pole_1",
+    spriteId: "utility_pole",
+    category: "architecture",
+    renderPass: "ySorted",
+    x: 730,
+    y: 368,
+    sortY: 368,
+    layerOrder: 1,
+  });
 
   return entities;
 }
 
 function buildPermanentDetails(cafeOpen: boolean): SceneEntity[] {
-  return [
+  const details: SceneEntity[] = [
+    // Komorebi sidewalk tree filtering daylight onto bookshop pavement
+    {
+      id: "detail_komorebi_tree",
+      spriteId: "komorebi_tree",
+      category: "detail",
+      renderPass: "ySorted",
+      x: 20,
+      y: 374,
+      sortY: 374,
+      layerOrder: 0,
+    },
+    // Small wooden exterior reading bench outside Komorebi (木漏れ日)
+    {
+      id: "prop_komorebi_bench",
+      spriteId: "komorebi_bench",
+      category: "prop",
+      renderPass: "ySorted",
+      x: 72,
+      y: 376,
+      sortY: 376,
+      layerOrder: 0,
+    },
+    // Animated furin wind chime hanging under Komorebi eave (visual-only)
+    {
+      id: "detail_wind_chime",
+      spriteId: "wind_chime",
+      category: "detail",
+      renderPass: "overhead",
+      x: 56,
+      y: 266,
+      sortY: 42,
+      layerOrder: 3,
+    },
+    // Vintage teal Vietnamese public payphone beside Tiệm Tạp Hóa
+    {
+      id: "detail_phone_booth",
+      spriteId: "public_phone_booth",
+      category: "prop",
+      renderPass: "ySorted",
+      x: 118,
+      y: 368,
+      sortY: 368,
+      layerOrder: 0,
+    },
     // Beverage crates outside Tiệm Tạp Hóa
     {
       id: "detail_crates_taphoa",
       spriteId: "beverage_crates",
       category: "prop",
       renderPass: "ySorted",
-      x: 138,
-      y: 366,
-      sortY: 366,
+      x: 152,
+      y: 368,
+      sortY: 368,
+      layerOrder: 0,
+    },
+    // Interactive neighborhood community noticeboard right beside Residence 17 & Cà Phê Hẻm
+    {
+      id: "prop_noticeboard_hem",
+      spriteId: "noticeboard_hem",
+      category: "prop",
+      renderPass: "ySorted",
+      x: NOTICEBOARD_ANCHOR.x,
+      y: NOTICEBOARD_ANCHOR.y,
+      sortY: NOTICEBOARD_ANCHOR.y,
+      layerOrder: 0,
+    },
+    // Cute white seal café mascot A-frame advertising sign
+    {
+      id: "prop_seal_cafe_sign",
+      spriteId: "seal_cafe_sign",
+      category: "prop",
+      renderPass: "ySorted",
+      x: 536,
+      y: 374,
+      sortY: 374,
       layerOrder: 0,
     },
     // Mechanic toolbox & spare tire outside Tiệm Sửa Xe
@@ -419,76 +482,64 @@ function buildPermanentDetails(cafeOpen: boolean): SceneEntity[] {
       spriteId: "repair_tools_prop",
       category: "prop",
       renderPass: "ySorted",
-      x: 632,
+      x: 626,
       y: 366,
       sortY: 366,
       layerOrder: 0,
     },
-    // Potted plants placed deliberately along building bases
+    // HCMUTE campus flagpole, entrance noticeboard & bicycle parking rack
     {
-      id: "detail_boug_res_left",
-      spriteId: "flowerpot_bougainvillea",
+      id: "detail_hcmute_flag",
+      spriteId: "hcmute_flag",
       category: "detail",
       renderPass: "ySorted",
-      x: 24,
-      y: 364,
-      sortY: 364,
+      x: 758,
+      y: 356,
+      sortY: 356,
+      layerOrder: 1,
+    },
+    {
+      id: "detail_hcmute_noticeboard",
+      spriteId: "hcmute_noticeboard",
+      category: "prop",
+      renderPass: "ySorted",
+      x: 886,
+      y: 366,
+      sortY: 366,
       layerOrder: 0,
     },
+    {
+      id: "detail_bike_rack",
+      spriteId: "bike_rack",
+      category: "prop",
+      renderPass: "ySorted",
+      x: 924,
+      y: 372,
+      sortY: 372,
+      layerOrder: 0,
+    },
+    // Potted plants placed deliberately (varied without clutter)
     {
       id: "detail_fern_cafe_left",
       spriteId: "flowerpot_fern",
       category: "detail",
       renderPass: "ySorted",
-      x: 348,
+      x: 374,
       y: 362,
       sortY: 362,
       layerOrder: 0,
     },
     {
-      id: "detail_terracotta_corner",
-      spriteId: "flowerpot_terracotta",
+      id: "detail_boug_komorebi",
+      spriteId: "flowerpot_bougainvillea",
       category: "detail",
       renderPass: "ySorted",
-      x: 862,
-      y: 362,
-      sortY: 362,
-      layerOrder: 0,
-    },
-    // Green alley trash bin near edge townhouse
-    {
-      id: "detail_trash_bin",
-      spriteId: "trash_bin",
-      category: "detail",
-      renderPass: "ySorted",
-      x: 902,
+      x: 94,
       y: 364,
       sortY: 364,
       layerOrder: 0,
     },
-    // Golden sleeping neighborhood dog (`chó vàng`) near residence entrance
-    {
-      id: "detail_sleeping_dog",
-      spriteId: "sleeping_dog",
-      category: "detail",
-      renderPass: "ySorted",
-      x: 74,
-      y: 374,
-      sortY: 374,
-      layerOrder: 1,
-    },
-    // Curled sleeping orange tabby cat near corner wall
-    {
-      id: "detail_sleeping_cat",
-      spriteId: "sleeping_cat",
-      category: "detail",
-      renderPass: "ySorted",
-      x: 792,
-      y: 372,
-      sortY: 372,
-      layerOrder: 1,
-    },
-    // Opposite foreground curb concrete planters for depth framing
+    // Opposite foreground curb tropical planters
     {
       id: "detail_fg_planter_left",
       spriteId: "foreground_planter",
@@ -533,12 +584,94 @@ function buildPermanentDetails(cafeOpen: boolean): SceneEntity[] {
       animOffsetMs: 300,
     },
   ];
+
+  if (cafeOpen) {
+    details.push({
+      id: "detail_ceiling_fan",
+      spriteId: "ceiling_fan",
+      category: "prop",
+      renderPass: "overhead",
+      x: 438,
+      y: 298,
+      sortY: 41,
+      layerOrder: 2,
+    });
+  }
+
+  return details;
 }
 
 /**
- * Pure, deterministic activity-to-scene engine for the expanded 960x540 neighborhood.
- * `lightingMode` is NEVER included in the PRNG seed, guaranteeing identical geometry
- * and object placements between Day and Night modes.
+ * Daily-varied environmental micro-props driven solely by `dailyEnvSeed`.
+ * Never moves fixed landmarks; provides visible day-to-day variation even with
+ * identical contribution counts.
+ */
+function buildDailyEnvironmentalProps(envSeed: number): SceneEntity[] {
+  const rng = createRng(envSeed);
+  const recycleSpots = [
+    { x: 656, y: 378 },
+    { x: 242, y: 384 },
+  ] as const;
+  const newsSpots = [
+    { x: 40, y: 368 },
+    { x: 210, y: 368 },
+  ] as const;
+  const boxSpots = [
+    { x: 264, y: 366 },
+    { x: 518, y: 376 },
+  ] as const;
+
+  const recyclePos = rng.pick(recycleSpots);
+  const newsPos = rng.pick(newsSpots);
+  const boxPos = rng.pick(boxSpots);
+
+  return [
+    {
+      id: "daily_recycling_bin",
+      spriteId: "recycling_bin",
+      category: "prop",
+      renderPass: "ySorted",
+      x: recyclePos.x,
+      y: recyclePos.y,
+      sortY: recyclePos.y,
+      layerOrder: 0,
+    },
+    {
+      id: "daily_newspaper_stack",
+      spriteId: "newspaper_stack",
+      category: "detail",
+      renderPass: "ySorted",
+      x: newsPos.x,
+      y: newsPos.y,
+      sortY: newsPos.y,
+      layerOrder: 0,
+    },
+    {
+      id: "daily_delivery_box",
+      spriteId: "delivery_box",
+      category: "detail",
+      renderPass: "ySorted",
+      x: boxPos.x,
+      y: boxPos.y,
+      sortY: boxPos.y,
+      layerOrder: 0,
+    },
+    {
+      id: "daily_motorbike_helmet",
+      spriteId: "motorbike_helmet",
+      category: "detail",
+      renderPass: "ySorted",
+      x: rng.next() > 0.5 ? 608 : 570,
+      y: 368,
+      sortY: 368,
+      layerOrder: 0,
+    },
+  ];
+}
+
+/**
+ * Pure, deterministic activity-to-scene engine for GitHem's 960x540 neighborhood.
+ * `lightingMode` never enters the PRNG seed, preserving exact geometry across Day/Night.
  */
 export function buildAlleyScene(
   activity: ActivityProfile,
@@ -549,22 +682,31 @@ export function buildAlleyScene(
   const classification = classifyActivity(activity, thresholds);
   const { tier, hasLongStreak } = classification;
 
-  const seedKey = [
-    activity.username,
-    activity.referenceTimestamp,
-    activity.availability,
-    String(activity.recentContributionCount ?? "none"),
-    String(activity.currentStreakDays ?? "none"),
-  ].join("|");
-  const seed = hashSeed(seedKey);
-  const rng = createRng(seed);
+  const calendarDate = options.calendarDate ?? activity.referenceTimestamp.slice(0, 10);
+  const seeds = deriveSceneSeeds({
+    username: activity.username,
+    calendarDate,
+    availability: activity.availability,
+    recentContributionCount: activity.recentContributionCount,
+    currentStreakDays: activity.currentStreakDays,
+  });
+  const seed = seeds.masterSeed;
+  const rng = createRng(seeds.dailyEnvSeed);
 
   const cafeOpen = tier !== "quiet";
+  // Residence No. 17 demo lighting rule: warmly lit at dusk/night during active demo scenarios
+  // (quiet/unavailable remain unlit; dawn/day show unlit daytime room - no live coding claim!)
+  const room17Lit =
+    (lightingMode === "night" || lightingMode === "dusk") &&
+    tier !== "quiet" &&
+    tier !== "unavailable";
+
   const tiles = buildGroundTilemap(rng);
   const wires = buildOverheadWires();
   const entities: SceneEntity[] = [
-    ...buildStaticArchitecture(cafeOpen),
+    ...buildStaticArchitecture(cafeOpen, room17Lit),
     ...buildPermanentDetails(cafeOpen),
+    ...buildDailyEnvironmentalProps(seeds.dailyEnvSeed),
   ];
 
   let seatedCustomers = 0;
@@ -574,14 +716,13 @@ export function buildAlleyScene(
   let vendorCount = 0;
 
   if (tier === "quiet") {
-    // Closed café & quiet street: shutter down, stacked stools, covered bánh mì cart, 1 bicycle
     entities.push(
       {
         id: "prop_banhmi_closed",
         spriteId: "xe_banh_mi_closed",
         category: "prop",
         renderPass: "ySorted",
-        x: 306,
+        x: 296,
         y: 378,
         sortY: 378,
         layerOrder: 0,
@@ -629,14 +770,13 @@ export function buildAlleyScene(
     );
     vehiclesCount = 1;
   } else {
-    // Open café counter setup
     entities.push(
       {
         id: "prop_banhmi_cart",
         spriteId: "xe_banh_mi",
         category: "prop",
         renderPass: "ySorted",
-        x: 306,
+        x: 296,
         y: 378,
         sortY: 378,
         layerOrder: 0,
@@ -690,11 +830,21 @@ export function buildAlleyScene(
         groupId: "cafe_counter_group",
       },
       {
+        id: "prop_cafe_menu_board",
+        spriteId: "cafe_menu_board",
+        category: "prop",
+        renderPass: "ySorted",
+        x: 394,
+        y: 372,
+        sortY: 372,
+        layerOrder: 0,
+      },
+      {
         id: "prop_coffee_supplies",
         spriteId: "coffee_supplies",
         category: "prop",
         renderPass: "ySorted",
-        x: 516,
+        x: 506,
         y: 366,
         sortY: 366,
         layerOrder: 0,
@@ -704,7 +854,7 @@ export function buildAlleyScene(
         spriteId: "electric_fan",
         category: "prop",
         renderPass: "ySorted",
-        x: 484,
+        x: 482,
         y: 366,
         sortY: 366,
         layerOrder: 1,
@@ -713,7 +863,6 @@ export function buildAlleyScene(
     );
 
     if (tier === "unavailable") {
-      // Neutral standby fallback: neat empty tables, thermos/phin ready, 1 bicycle
       for (const slot of [SEATING_CLUSTERS[1]!, SEATING_CLUSTERS[3]!]) {
         const g = slot.id;
         entities.push(
@@ -765,20 +914,7 @@ export function buildAlleyScene(
       });
       vehiclesCount = 1;
     } else {
-      // Active neighborhood: Café owner + Bánh mì vendor + Mechanic (at medium/high)
       entities.push(
-        {
-          id: "char_owner_main",
-          spriteId: "char_owner",
-          category: "character",
-          renderPass: "ySorted",
-          x: 440,
-          y: 356,
-          sortY: 356,
-          layerOrder: 1,
-          groupId: "cafe_counter_group",
-          animOffsetMs: 120,
-        },
         {
           id: "fx_coffee_steam",
           spriteId: "coffee_steam",
@@ -790,39 +926,20 @@ export function buildAlleyScene(
           layerOrder: 1,
           subOrder: 5,
         },
+        // Student backpack casually resting beside café seating
+        {
+          id: "detail_student_backpack",
+          spriteId: "student_backpack",
+          category: "detail",
+          renderPass: "ySorted",
+          x: 332,
+          y: 410,
+          sortY: 410,
+          layerOrder: 0,
+        },
       );
-      vendorCount += 1;
-
-      if (tier === "medium" || tier === "high") {
-        entities.push({
-          id: "char_banhmi_vendor",
-          spriteId: "char_banhmi_vendor",
-          category: "character",
-          renderPass: "ySorted",
-          x: 306,
-          y: 364,
-          sortY: 364,
-          layerOrder: 1,
-          groupId: "banhmi_group",
-          animOffsetMs: 400,
-        });
-        vendorCount += 1;
-      }
-
-      if (tier === "high" || tier === "medium") {
-        entities.push({
-          id: "char_mechanic",
-          spriteId: "char_mechanic",
-          category: "character",
-          renderPass: "ySorted",
-          x: 590,
-          y: 366,
-          sortY: 366,
-          layerOrder: 1,
-          animOffsetMs: 260,
-        });
-        vendorCount += 1;
-      }
+      // Storefront workers (barista, bánh mì vendor, mechanic) are rendered by the living simulation engine
+      vendorCount += tier === "medium" || tier === "high" ? 3 : 1;
 
       const targetClusters =
         tier === "low" ? 2 : tier === "medium" ? 3 : SCENE_CAPS.MAX_SEATING_CLUSTERS;
@@ -851,9 +968,13 @@ export function buildAlleyScene(
             : [...SEATING_CLUSTERS];
 
       const selectedClusters = orderedClusters.slice(0, targetClusters);
-      const seatedOrder = rng.shuffle(SEATED_POOL);
+      const tablePropPool: readonly SpriteId[] = [
+        "metal_tray",
+        "iced_coffee_seal",
+        "tea_glass",
+        "newspaper",
+      ];
 
-      let placedSeated = 0;
       for (let ci = 0; ci < selectedClusters.length; ci++) {
         const slot = selectedClusters[ci]!;
         const g = slot.id;
@@ -869,14 +990,13 @@ export function buildAlleyScene(
           groupId: g,
         });
 
-        const tableProp: SpriteId =
-          ci === 0 ? "metal_tray" : ci % 2 === 1 ? "iced_coffee" : "newspaper";
+        const tableProp: SpriteId = tablePropPool[(ci + seeds.dailyEnvSeed) % tablePropPool.length]!;
         entities.push({
           id: `${g}_top_prop`,
           spriteId: tableProp,
           category: "prop",
           renderPass: "ySorted",
-          x: slot.x + (tableProp === "iced_coffee" ? -3 : 0),
+          x: slot.x + (tableProp === "iced_coffee_seal" || tableProp === "tea_glass" ? -3 : 0),
           y: slot.y - 7,
           sortY: slot.y,
           layerOrder: 0,
@@ -884,23 +1004,8 @@ export function buildAlleyScene(
           groupId: g,
         });
 
-        if (placedSeated < targetSeated) {
-          entities.push({
-            id: `${g}_cust_l`,
-            spriteId: seatedOrder[placedSeated % seatedOrder.length]!,
-            category: "character",
-            renderPass: "ySorted",
-            x: slot.x - 16,
-            y: slot.y + 3,
-            sortY: slot.y + 3,
-            layerOrder: 1,
-            flipX: false,
-            groupId: g,
-            animOffsetMs: (ci * 370 + 110) % 1400,
-          });
-          placedSeated++;
-        } else {
-          entities.push({
+        entities.push(
+          {
             id: `${g}_stool_l`,
             spriteId: ci % 2 === 0 ? "stool_red" : "stool_blue",
             category: "prop",
@@ -910,26 +1015,8 @@ export function buildAlleyScene(
             sortY: slot.y + 1,
             layerOrder: 0,
             groupId: g,
-          });
-        }
-
-        if (placedSeated < targetSeated && (tier === "high" || ci < 2)) {
-          entities.push({
-            id: `${g}_cust_r`,
-            spriteId: seatedOrder[placedSeated % seatedOrder.length]!,
-            category: "character",
-            renderPass: "ySorted",
-            x: slot.x + 16,
-            y: slot.y + 3,
-            sortY: slot.y + 3,
-            layerOrder: 1,
-            flipX: true,
-            groupId: g,
-            animOffsetMs: (ci * 510 + 420) % 1400,
-          });
-          placedSeated++;
-        } else {
-          entities.push({
+          },
+          {
             id: `${g}_stool_r`,
             spriteId: ci % 2 === 0 ? "stool_blue" : "stool_red",
             category: "prop",
@@ -939,35 +1026,16 @@ export function buildAlleyScene(
             sortY: slot.y + 1,
             layerOrder: 0,
             groupId: g,
-          });
-        }
+          },
+        );
       }
-      seatedCustomers = placedSeated;
+      seatedCustomers = targetSeated;
+      standingCustomers = targetStanding;
 
-      // Standing customers distributed across café, bánh mì, grocery
-      const standSubset = STANDING_SLOTS.slice(0, targetStanding);
-      for (let i = 0; i < standSubset.length; i++) {
-        const slot = standSubset[i]!;
-        entities.push({
-          id: slot.id,
-          spriteId: "char_standing_a",
-          category: "character",
-          renderPass: "ySorted",
-          x: slot.x,
-          y: slot.y,
-          sortY: slot.y,
-          layerOrder: 1,
-          flipX: slot.flipX,
-          animOffsetMs: i * 480,
-        });
-      }
-      standingCustomers = standSubset.length;
-
-      // Curbside vehicles distributed across full street
       const chosenVehicles = rng.shuffle(VEHICLE_POOL).slice(0, targetVehicles);
       const vehicleSlotSubset =
         targetVehicles === 2
-          ? [VEHICLE_SLOTS[2]!, VEHICLE_SLOTS[4]!]
+          ? [VEHICLE_SLOTS[2]!, VEHICLE_SLOTS[5]!]
           : targetVehicles === 4
             ? [VEHICLE_SLOTS[0]!, VEHICLE_SLOTS[2]!, VEHICLE_SLOTS[3]!, VEHICLE_SLOTS[5]!]
             : [...VEHICLE_SLOTS].slice(0, targetVehicles);
@@ -987,35 +1055,9 @@ export function buildAlleyScene(
         });
       }
       vehiclesCount = vehicleSlotSubset.length;
-
-      // Foreground pedestrians
-      const pedChoices = rng.shuffle(PEDESTRIAN_POOL);
-      const pedSlots =
-        targetPedestrians === 1
-          ? [PEDESTRIAN_SLOTS[1]!]
-          : targetPedestrians === 2
-            ? [PEDESTRIAN_SLOTS[1]!, PEDESTRIAN_SLOTS[2]!]
-            : [...PEDESTRIAN_SLOTS].slice(0, targetPedestrians);
-
-      for (let i = 0; i < pedSlots.length; i++) {
-        const slot = pedSlots[i]!;
-        entities.push({
-          id: slot.id,
-          spriteId: pedChoices[i % pedChoices.length]!,
-          category: "character",
-          renderPass: "ySorted",
-          x: slot.x,
-          y: slot.y,
-          sortY: slot.y,
-          layerOrder: 1,
-          flipX: slot.flipX,
-          animOffsetMs: i * 620,
-        });
-      }
-      pedestriansCount = pedSlots.length;
+      pedestriansCount = targetPedestrians;
     }
 
-    // Long contribution streak adds cozy celebratory neighborhood lights & blossom decor
     if (hasLongStreak) {
       entities.push(
         {
@@ -1033,7 +1075,7 @@ export function buildAlleyScene(
           spriteId: "streak_alley_garland",
           category: "fx",
           renderPass: "overhead",
-          x: 672,
+          x: 652,
           y: 236,
           sortY: 45,
           layerOrder: 4,
@@ -1054,7 +1096,7 @@ export function buildAlleyScene(
           spriteId: "streak_blossom_pot",
           category: "detail",
           renderPass: "ySorted",
-          x: 256,
+          x: 230,
           y: 368,
           sortY: 368,
           layerOrder: 0,
@@ -1064,7 +1106,7 @@ export function buildAlleyScene(
           spriteId: "streak_chalkboard",
           category: "prop",
           renderPass: "ySorted",
-          x: 544,
+          x: 562,
           y: 374,
           sortY: 374,
           layerOrder: 0,
@@ -1073,41 +1115,65 @@ export function buildAlleyScene(
     }
   }
 
-  // Rich night-time light sources across the entire 960x540 neighborhood
+  // Night lighting across every Phase 1.2 landmark
   const lights: LightSource[] = [
+    // Komorebi Bookshop warm cedar glow
+    { id: "light_komorebi", x: 56, y: 316, radius: 74, color: "#ffd88f", intensity: 0.65, kind: "shopfront", flickerPhase: 0.3 },
+    // Tiệm Tạp Hóa warm shopfront spill
+    { id: "light_taphoa_shop", x: 184, y: 326, radius: 84, color: "#ffe6ad", intensity: 0.58, kind: "shopfront", flickerPhase: 0.7 },
+    // Xe Bánh Mì tiny warm cart lamp
+    { id: "light_banhmi_cart", x: 296, y: 350, radius: cafeOpen ? 54 : 24, color: "#ffd480", intensity: cafeOpen ? 0.6 : 0.22, kind: "cart", flickerPhase: 1.8 },
     // Central Cà Phê Hẻm glow
     { id: "light_cafe_bulb", x: 438, y: 318, radius: cafeOpen ? 102 : 44, color: "#ffd073", intensity: cafeOpen ? 0.92 : 0.34, kind: "bulb", flickerPhase: 0 },
     { id: "light_lantern_left", x: 378, y: 320, radius: 60, color: "#ff9b54", intensity: cafeOpen ? 0.7 : 0.36, kind: "lantern", flickerPhase: 1.4 },
-    // Tiệm Tạp Hóa warm shopfront spill
-    { id: "light_taphoa_shop", x: 198, y: 326, radius: 92, color: "#ffe6ad", intensity: 0.62, kind: "shopfront", flickerPhase: 0.5 },
-    // Xe Bánh Mì tiny warm cart lamp
-    { id: "light_banhmi_cart", x: 306, y: 350, radius: cafeOpen ? 56 : 26, color: "#ffd480", intensity: cafeOpen ? 0.62 : 0.22, kind: "cart", flickerPhase: 1.8 },
     // Tiệm Sửa Xe cool fluorescent mechanic bay glow
-    { id: "light_suaxe_bay", x: 594, y: 326, radius: 82, color: "#c2f0ef", intensity: 0.52, kind: "shopfront", flickerPhase: 2.2 },
+    { id: "light_suaxe_bay", x: 586, y: 326, radius: 78, color: "#c2f0ef", intensity: 0.5, kind: "shopfront", flickerPhase: 2.2 },
     // Hẻm 18 side-alley sconce glow
-    { id: "light_side_alley", x: 686, y: 266, radius: 62, color: "#ffd28a", intensity: 0.58, kind: "alley", flickerPhase: 1.1 },
-    // Two streetlamps illuminating the concrete road & pedestrians
-    { id: "light_streetlamp_1", x: 745, y: 278, radius: 112, color: "#ffe4a8", intensity: 0.85, kind: "streetlamp", flickerPhase: 2.7 },
-    { id: "light_streetlamp_2", x: 917, y: 278, radius: 102, color: "#ffe4a8", intensity: 0.78, kind: "streetlamp", flickerPhase: 3.1 },
-    // Residential upstairs window glow pools
-    { id: "light_win_l1", x: 32, y: 195, radius: 44, color: "#ffc971", intensity: 0.45, kind: "window", flickerPhase: 0.4 },
-    { id: "light_win_l2", x: 86, y: 251, radius: 44, color: "#ffc971", intensity: 0.45, kind: "window", flickerPhase: 1.2 },
-    { id: "light_win_taphoa", x: 159, y: 219, radius: 40, color: "#9ae8e5", intensity: 0.4, kind: "window", flickerPhase: 2.4 },
-    { id: "light_win_infill", x: 307, y: 208, radius: 38, color: "#ffc971", intensity: 0.42, kind: "window", flickerPhase: 0.9 },
-    { id: "light_win_cafe", x: 440, y: 258, radius: 48, color: "#ffd166", intensity: 0.58, kind: "window", flickerPhase: 2.1 },
-    { id: "light_win_suaxe", x: 582, y: 227, radius: 40, color: "#9ae8e5", intensity: 0.38, kind: "window", flickerPhase: 3.3 },
-    { id: "light_win_corner1", x: 794, y: 191, radius: 44, color: "#ffc971", intensity: 0.46, kind: "window", flickerPhase: 1.6 },
-    { id: "light_win_corner2", x: 838, y: 247, radius: 44, color: "#ffc971", intensity: 0.46, kind: "window", flickerPhase: 2.9 },
-    { id: "light_win_edge", x: 911, y: 221, radius: 40, color: "#9ae8e5", intensity: 0.38, kind: "window", flickerPhase: 3.8 },
+    { id: "light_side_alley", x: 668, y: 266, radius: 56, color: "#ffd28a", intensity: 0.54, kind: "alley", flickerPhase: 1.1 },
+    // Streetlamp near Hẻm 18 & HCMUTE entrance
+    { id: "light_streetlamp_1", x: 718, y: 278, radius: 112, color: "#ffe4a8", intensity: 0.85, kind: "streetlamp", flickerPhase: 2.7 },
+    // HCMUTE campus turquoise architectural accent + security booth glow
+    { id: "light_hcmute_facade", x: 842, y: 204, radius: 112, color: "#8ce8e6", intensity: 0.42, kind: "shopfront", flickerPhase: 3.0 },
+    { id: "light_hcmute_gate", x: 836, y: 326, radius: 88, color: "#ffe6ad", intensity: 0.58, kind: "shopfront", flickerPhase: 1.9 },
+    // Upper residential windows
+    { id: "light_win_komorebi", x: 84, y: 215, radius: 40, color: "#ffc971", intensity: 0.42, kind: "window", flickerPhase: 0.5 },
+    { id: "light_win_taphoa", x: 149, y: 219, radius: 38, color: "#9ae8e5", intensity: 0.38, kind: "window", flickerPhase: 2.4 },
+    { id: "light_win_cafe", x: 440, y: 258, radius: 48, color: "#ffd166", intensity: 0.56, kind: "window", flickerPhase: 2.1 },
+    { id: "light_win_suaxe", x: 576, y: 227, radius: 38, color: "#9ae8e5", intensity: 0.36, kind: "window", flickerPhase: 3.3 },
   ];
+
+  // Residence No. 17 upstairs room warm spill only when room17Lit is true!
+  if (room17Lit) {
+    lights.push({
+      id: "light_room17_desk",
+      x: 298,
+      y: 206,
+      radius: 58,
+      color: "#ffd685",
+      intensity: 0.72,
+      kind: "window",
+      flickerPhase: 1.3,
+    });
+  }
 
   if (cafeOpen && hasLongStreak) {
     lights.push(
       { id: "light_lantern_right", x: 502, y: 320, radius: 60, color: "#ff9b54", intensity: 0.72, kind: "lantern", flickerPhase: 0.9 },
       { id: "light_garland_cafe", x: 440, y: 312, radius: 74, color: "#ffe08a", intensity: 0.46, kind: "garland", flickerPhase: 1.9 },
-      { id: "light_garland_alley", x: 709, y: 246, radius: 54, color: "#ffe08a", intensity: 0.5, kind: "garland", flickerPhase: 2.5 },
+      { id: "light_garland_alley", x: 688, y: 246, radius: 54, color: "#ffe08a", intensity: 0.5, kind: "garland", flickerPhase: 2.5 },
     );
   }
+
+  const interactiveSpots: InteractiveSpot[] = [
+    {
+      id: "noticeboard",
+      label: "Neighborhood Noticeboard",
+      x: NOTICEBOARD_ANCHOR.x - 14,
+      y: NOTICEBOARD_ANCHOR.y - 28,
+      width: 28,
+      height: 30,
+    },
+  ];
 
   return {
     width: SCENE_WIDTH,
@@ -1117,7 +1183,9 @@ export function buildAlleyScene(
     activityTier: tier,
     hasLongStreak,
     cafeOpen,
+    room17Lit,
     seed,
+    seeds,
     moodCaption: classification.summaryLabel,
     moodVietnamese: classification.moodVietnamese,
     counts: {
@@ -1131,5 +1199,7 @@ export function buildAlleyScene(
     wires,
     entities: sortSceneEntities(entities),
     lights,
+    interactiveSpots,
+    waypoints: buildWaypoints(),
   };
 }

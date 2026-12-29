@@ -97,6 +97,62 @@ const DIACRITICS: Record<string, { base: string; marks: Array<[number, number]> 
   "Ị": { base: "I", marks: [[1, 6]] },
 };
 
+// Crisp 11x11 pixel kanji/kana bitmaps for Komorebi Bookshop ("木漏れ日")
+const KANJI_11X11: Record<string, string[]> = {
+  "木": [
+    "00000100000",
+    "00000100000",
+    "00000100000",
+    "11111111111",
+    "00001110000",
+    "00010101000",
+    "00100100100",
+    "01000100010",
+    "10000100001",
+    "00000100000",
+    "00000100000",
+  ],
+  "漏": [
+    "10001111111",
+    "01001000001",
+    "00001111111",
+    "10001000000",
+    "01001111111",
+    "00010001000",
+    "01011111111",
+    "10010101011",
+    "10010001001",
+    "00010101011",
+    "00010001010",
+  ],
+  "れ": [
+    "00010000000",
+    "00010001100",
+    "01111010010",
+    "00010100010",
+    "00111000010",
+    "01010000010",
+    "10010000010",
+    "00010000010",
+    "00010000101",
+    "00010000110",
+    "00010000000",
+  ],
+  "日": [
+    "01111111110",
+    "01000000010",
+    "01000000010",
+    "01000000010",
+    "01000000010",
+    "01111111110",
+    "01000000010",
+    "01000000010",
+    "01000000010",
+    "01000000010",
+    "01111111110",
+  ],
+};
+
 export class PixelBuffer {
   public readonly width: number;
   public readonly height: number;
@@ -364,6 +420,41 @@ export class PixelBuffer {
       }
 
       cursorX += gw + spacing;
+    }
+  }
+
+  public drawKanjiText(
+    text: string,
+    x: number,
+    y: number,
+    color: ColorInput,
+    shadowColor?: ColorInput,
+    spacing = 4,
+  ): void {
+    let cursorX = Math.floor(x);
+    const baseY = Math.floor(y);
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i] ?? "";
+      const glyph = KANJI_11X11[ch];
+      if (!glyph) {
+        cursorX += 8;
+        continue;
+      }
+      if (shadowColor) {
+        for (let gy = 0; gy < glyph.length; gy++) {
+          const row = glyph[gy] ?? "";
+          for (let gx = 0; gx < row.length; gx++) {
+            if (row[gx] === "1") this.set(cursorX + gx + 1, baseY + gy + 1, shadowColor);
+          }
+        }
+      }
+      for (let gy = 0; gy < glyph.length; gy++) {
+        const row = glyph[gy] ?? "";
+        for (let gx = 0; gx < row.length; gx++) {
+          if (row[gx] === "1") this.set(cursorX + gx, baseY + gy, color);
+        }
+      }
+      cursorX += 11 + spacing;
     }
   }
 

@@ -25,20 +25,20 @@ export const SCENE_CAPS = {
   MAX_SEATING_CLUSTERS: 5,
 } as const;
 
-/** Sidewalk seating clusters cleanly distributed along Cà Phê Hẻm frontage (y=402..412) */
+/** Sidewalk seating clusters cleanly distributed along Cà Phê Hẻm frontage (y=404..414) */
 export const SEATING_CLUSTERS: readonly PlacementSlot[] = [
-  { id: "seat_1", x: 356, y: 404 },
-  { id: "seat_2", x: 410, y: 410 },
-  { id: "seat_3", x: 468, y: 410 },
-  { id: "seat_4", x: 524, y: 404 },
-  { id: "seat_5", x: 580, y: 408 },
+  { id: "seat_1", x: 356, y: 406 },
+  { id: "seat_2", x: 408, y: 412 },
+  { id: "seat_3", x: 462, y: 412 },
+  { id: "seat_4", x: 516, y: 406 },
+  { id: "seat_5", x: 572, y: 410 },
 ];
 
 /** Standing slots across café takeaway, bánh mì cart, and grocery shop */
 export const STANDING_SLOTS: readonly PlacementSlot[] = [
   { id: "stand_cafe", x: 440, y: 394, flipX: false },
-  { id: "stand_banhmi", x: 274, y: 390, flipX: false },
-  { id: "stand_taphoa", x: 196, y: 394, flipX: false },
+  { id: "stand_banhmi", x: 264, y: 394, flipX: false },
+  { id: "stand_taphoa", x: 186, y: 394, flipX: false },
 ];
 
 /** Curbside parked vehicle slots distributed across the full 960px street lane */
@@ -48,15 +48,15 @@ export const VEHICLE_SLOTS: readonly PlacementSlot[] = [
   { id: "veh_3", x: 368, y: 462, flipX: false },
   { id: "veh_4", x: 504, y: 464, flipX: true },
   { id: "veh_5", x: 632, y: 462, flipX: true },
-  { id: "veh_6", x: 842, y: 462, flipX: true },
+  { id: "veh_6", x: 896, y: 462, flipX: true },
 ];
 
-/** Lower street pedestrian corridor slots */
+/** Lower street pedestrian corridor slots (including HCMUTE gate approach) */
 export const PEDESTRIAN_SLOTS: readonly PlacementSlot[] = [
   { id: "ped_1", x: 146, y: 500, flipX: false },
   { id: "ped_2", x: 344, y: 504, flipX: true },
-  { id: "ped_3", x: 590, y: 502, flipX: true },
-  { id: "ped_4", x: 786, y: 498, flipX: false },
+  { id: "ped_3", x: 604, y: 502, flipX: true },
+  { id: "ped_4", x: 822, y: 496, flipX: true },
 ];
 
 export function getEntityFootprint(entity: SceneEntity): RectBox | null {

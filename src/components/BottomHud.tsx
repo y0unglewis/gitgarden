@@ -39,7 +39,7 @@ export function BottomHud({
   onFit,
   onReset,
 }: BottomHudProps) {
-  const isNight = lightingMode === "night";
+  const isNight = lightingMode === "night" || lightingMode === "dusk";
   const isUnavailable = activity.availability === "unavailable";
   const surface = isNight ? "hud-night" : "hud-day";
   const muted = isNight ? "text-[#a99f91]" : "text-[#635042]";
@@ -81,7 +81,7 @@ export function BottomHud({
                     aria-pressed={active}
                     data-testid={`fixture-btn-${fixture.id}`}
                     onClick={() => onSelectFixture(fixture.id as DemoFixtureId)}
-                    className={`rounded-sm border px-2 py-1 text-[11px] font-medium transition-colors ${
+                    className={`min-h-[36px] sm:min-h-[28px] rounded-sm border px-2.5 py-1 text-[11px] font-medium transition-colors ${
                       active ? btnActive : btnIdle
                     }`}
                   >
@@ -103,7 +103,7 @@ export function BottomHud({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className={`font-mono text-[10px] uppercase tracking-wider ${muted}`}>
-                  @{activity.username} · Demo Data
+                  @{activity.username} - Demo Data
                 </p>
                 <h2 className="font-serif text-sm font-semibold">{activity.label}</h2>
               </div>
@@ -129,7 +129,7 @@ export function BottomHud({
                   Streak
                 </dt>
                 <dd className="mt-0.5 font-mono text-sm font-semibold">
-                  {isUnavailable ? "—" : `${activity.currentStreakDays}d`}
+                  {isUnavailable ? "-" : `${activity.currentStreakDays}d`}
                 </dd>
               </div>
               <div>
@@ -137,7 +137,7 @@ export function BottomHud({
                   Best
                 </dt>
                 <dd className="mt-0.5 font-mono text-sm font-semibold">
-                  {isUnavailable ? "—" : `${activity.longestStreakDays}d`}
+                  {isUnavailable ? "-" : `${activity.longestStreakDays}d`}
                 </dd>
               </div>
               <div>
@@ -189,7 +189,7 @@ export function BottomHud({
             data-testid="toggle-summary-btn"
             aria-expanded={summaryOpen}
             onClick={onToggleSummary}
-            className={`rounded-sm border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+            className={`min-h-[36px] sm:min-h-[28px] rounded-sm border px-2.5 py-1 text-[11px] font-medium transition-colors ${
               summaryOpen ? btnActive : btnIdle
             }`}
           >
@@ -200,7 +200,7 @@ export function BottomHud({
             data-testid="toggle-fixtures-btn"
             aria-expanded={fixturesOpen}
             onClick={onToggleFixtures}
-            className={`rounded-sm border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+            className={`min-h-[36px] sm:min-h-[28px] rounded-sm border px-2.5 py-1 text-[11px] font-medium transition-colors ${
               fixturesOpen ? btnActive : btnIdle
             }`}
           >
@@ -221,22 +221,22 @@ export function BottomHud({
           data-testid="camera-zoom-out"
           aria-label="Zoom out"
           onClick={onZoomOut}
-          className={`h-7 w-7 rounded-sm border font-mono text-sm font-medium transition-colors ${btnIdle}`}
+          className={`h-9 w-9 sm:h-7 sm:w-7 rounded-sm border font-mono text-sm font-medium transition-colors ${btnIdle}`}
         >
-          −
+          -
         </button>
         <span
           data-testid="camera-zoom-label"
           className="min-w-[42px] text-center font-mono text-[11px] font-medium"
         >
-          {camera.zoom.toFixed(1)}×
+          {camera.zoom.toFixed(1)}x
         </span>
         <button
           type="button"
           data-testid="camera-zoom-in"
           aria-label="Zoom in"
           onClick={onZoomIn}
-          className={`h-7 w-7 rounded-sm border font-mono text-sm font-medium transition-colors ${btnIdle}`}
+          className={`h-9 w-9 sm:h-7 sm:w-7 rounded-sm border font-mono text-sm font-medium transition-colors ${btnIdle}`}
         >
           +
         </button>
@@ -244,7 +244,7 @@ export function BottomHud({
           type="button"
           data-testid="camera-fit"
           onClick={onFit}
-          className={`h-7 rounded-sm border px-2 text-[11px] font-medium transition-colors ${
+          className={`h-9 sm:h-7 rounded-sm border px-2.5 text-[11px] font-medium transition-colors ${
             camera.isFitMode ? btnActive : btnIdle
           }`}
         >
@@ -254,7 +254,7 @@ export function BottomHud({
           type="button"
           data-testid="camera-reset"
           onClick={onReset}
-          className={`h-7 rounded-sm border px-2 text-[11px] font-medium transition-colors ${btnIdle}`}
+          className={`h-9 sm:h-7 rounded-sm border px-2.5 text-[11px] font-medium transition-colors ${btnIdle}`}
         >
           Reset
         </button>

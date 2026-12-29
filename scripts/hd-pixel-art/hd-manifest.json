@@ -1,7 +1,7 @@
 {
   "worldWidth": 2688,
   "worldHeight": 810,
-  "totalBytes": 2463183,
+  "totalBytes": 2519886,
   "sheets": {
     "hdSkyline": {
       "id": "hdSkyline",
@@ -31,17 +31,17 @@
       "id": "hdRightArch",
       "url": "/assets/hd-v1/hd-right-arch-sheet.png",
       "fileName": "hd-right-arch-sheet.png",
-      "width": 1118,
-      "height": 972,
-      "bytes": 622565
+      "width": 948,
+      "height": 1062,
+      "bytes": 680667
     },
     "hdProps": {
       "id": "hdProps",
       "url": "/assets/hd-v1/hd-props-sheet.png",
       "fileName": "hd-props-sheet.png",
-      "width": 958,
+      "width": 940,
       "height": 308,
-      "bytes": 84426
+      "bytes": 85691
     },
     "hdCharacters": {
       "id": "hdCharacters",
@@ -63,9 +63,9 @@
       "id": "hdGroundFg",
       "url": "/assets/hd-v1/hd-ground-and-fg-sheet.png",
       "fileName": "hd-ground-and-fg-sheet.png",
-      "width": 912,
+      "width": 956,
       "height": 278,
-      "bytes": 66091
+      "bytes": 63427
     }
   },
   "sprites": {
@@ -210,35 +210,35 @@
       "sheet": "hdRightArch",
       "x": 498,
       "y": 462,
-      "w": 224,
-      "h": 168,
-      "anchorX": 112,
-      "anchorY": 166,
+      "w": 238,
+      "h": 150,
+      "anchorX": 119,
+      "anchorY": 148,
       "footprint": {
-        "w": 196,
+        "w": 204,
         "h": 24,
-        "offsetX": -98,
+        "offsetX": -102,
         "offsetY": -22
       }
     },
     "hd_city_bus_closed": {
       "id": "hd_city_bus_closed",
       "sheet": "hdRightArch",
-      "x": 726,
+      "x": 740,
       "y": 462,
-      "w": 192,
+      "w": 204,
       "h": 86,
-      "anchorX": 96,
+      "anchorX": 102,
       "anchorY": 82
     },
     "hd_city_bus_open": {
       "id": "hd_city_bus_open",
       "sheet": "hdRightArch",
-      "x": 922,
-      "y": 462,
-      "w": 192,
+      "x": 4,
+      "y": 972,
+      "w": 204,
       "h": 86,
-      "anchorX": 96,
+      "anchorX": 102,
       "anchorY": 82
     },
     "hd_chalkboard_menu": {
@@ -399,10 +399,26 @@
         "offsetY": -14
       }
     },
+    "hd_parked_scooter_mint": {
+      "id": "hd_parked_scooter_mint",
+      "sheet": "hdProps",
+      "x": 740,
+      "y": 4,
+      "w": 94,
+      "h": 67,
+      "anchorX": 47,
+      "anchorY": 65,
+      "footprint": {
+        "w": 82,
+        "h": 16,
+        "offsetX": -41,
+        "offsetY": -14
+      }
+    },
     "hd_parked_bicycle": {
       "id": "hd_parked_bicycle",
       "sheet": "hdProps",
-      "x": 740,
+      "x": 838,
       "y": 4,
       "w": 98,
       "h": 63,
@@ -418,8 +434,8 @@
     "hd_sleeping_dog": {
       "id": "hd_sleeping_dog",
       "sheet": "hdProps",
-      "x": 842,
-      "y": 4,
+      "x": 4,
+      "y": 264,
       "w": 56,
       "h": 24,
       "anchorX": 28,
@@ -434,7 +450,7 @@
     "hd_calico_cat": {
       "id": "hd_calico_cat",
       "sheet": "hdProps",
-      "x": 4,
+      "x": 120,
       "y": 264,
       "w": 42,
       "h": 40,
@@ -450,7 +466,7 @@
     "hd_cat_bench": {
       "id": "hd_cat_bench",
       "sheet": "hdProps",
-      "x": 176,
+      "x": 292,
       "y": 264,
       "w": 46,
       "h": 27,
@@ -466,7 +482,7 @@
     "hd_dog_shaded": {
       "id": "hd_dog_shaded",
       "sheet": "hdProps",
-      "x": 272,
+      "x": 388,
       "y": 264,
       "w": 64,
       "h": 29,
@@ -482,7 +498,7 @@
     "hd_coffee_steam": {
       "id": "hd_coffee_steam",
       "sheet": "hdProps",
-      "x": 404,
+      "x": 520,
       "y": 264,
       "w": 24,
       "h": 40,
@@ -498,7 +514,7 @@
     "hd_pipe_wisp": {
       "id": "hd_pipe_wisp",
       "sheet": "hdProps",
-      "x": 504,
+      "x": 620,
       "y": 264,
       "w": 16,
       "h": 24,
@@ -508,6 +524,22 @@
         "frames": 3,
         "frameDurationMs": 460,
         "frameStrideX": 16,
+        "frameStrideY": 0
+      }
+    },
+    "hd_wire_bird": {
+      "id": "hd_wire_bird",
+      "sheet": "hdProps",
+      "x": 672,
+      "y": 264,
+      "w": 14,
+      "h": 12,
+      "anchorX": 7,
+      "anchorY": 11,
+      "animation": {
+        "frames": 2,
+        "frameDurationMs": 950,
+        "frameStrideX": 14,
         "frameStrideY": 0
       }
     },
@@ -988,7 +1020,7 @@
       "sheet": "hdGroundFg",
       "x": 4,
       "y": 4,
-      "w": 96,
+      "w": 192,
       "h": 96,
       "anchorX": 0,
       "anchorY": 0
@@ -996,7 +1028,7 @@
     "hd_curb_strip": {
       "id": "hd_curb_strip",
       "sheet": "hdGroundFg",
-      "x": 104,
+      "x": 200,
       "y": 4,
       "w": 96,
       "h": 22,
@@ -1006,7 +1038,7 @@
     "hd_drain_grate": {
       "id": "hd_drain_grate",
       "sheet": "hdGroundFg",
-      "x": 204,
+      "x": 300,
       "y": 4,
       "w": 44,
       "h": 18,
@@ -1016,9 +1048,9 @@
     "hd_road_tile": {
       "id": "hd_road_tile",
       "sheet": "hdGroundFg",
-      "x": 252,
+      "x": 348,
       "y": 4,
-      "w": 160,
+      "w": 320,
       "h": 128,
       "anchorX": 0,
       "anchorY": 0
@@ -1026,7 +1058,7 @@
     "hd_bus_bay_marking": {
       "id": "hd_bus_bay_marking",
       "sheet": "hdGroundFg",
-      "x": 416,
+      "x": 672,
       "y": 4,
       "w": 280,
       "h": 62,
@@ -1036,8 +1068,8 @@
     "hd_fg_flowers": {
       "id": "hd_fg_flowers",
       "sheet": "hdGroundFg",
-      "x": 700,
-      "y": 4,
+      "x": 4,
+      "y": 136,
       "w": 208,
       "h": 116,
       "anchorX": 104,
@@ -1046,17 +1078,37 @@
     "hd_fg_leaves": {
       "id": "hd_fg_leaves",
       "sheet": "hdGroundFg",
-      "x": 4,
+      "x": 216,
       "y": 136,
       "w": 176,
       "h": 138,
       "anchorX": 88,
       "anchorY": 138
     },
+    "hd_fg_railing": {
+      "id": "hd_fg_railing",
+      "sheet": "hdGroundFg",
+      "x": 396,
+      "y": 136,
+      "w": 160,
+      "h": 54,
+      "anchorX": 0,
+      "anchorY": 54
+    },
+    "hd_headlight_cone": {
+      "id": "hd_headlight_cone",
+      "sheet": "hdGroundFg",
+      "x": 560,
+      "y": 136,
+      "w": 96,
+      "h": 44,
+      "anchorX": 96,
+      "anchorY": 22
+    },
     "hd_fallen_leaf": {
       "id": "hd_fallen_leaf",
       "sheet": "hdGroundFg",
-      "x": 184,
+      "x": 660,
       "y": 136,
       "w": 12,
       "h": 8,

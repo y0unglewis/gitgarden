@@ -36,6 +36,7 @@ REQUIRED_PLATES = {
     "residents": "vn_cafe_bus_sprites_sheet_1798556379284.jpg",
     "wardrobe": "vietnamese_walking_sprites_sheet_1798556375361.jpg",
     "lifestyle": "vietnamese_street_vignettes_sheet_1798556375975.jpg",
+    "bus_stop": "saigon_bus_shelter_and_bus_plate_1798560343417.jpg",
 }
 RAW_PLATES = {k: ARTIFACT_DIR / fname for k, fname in REQUIRED_PLATES.items()}
 
@@ -191,26 +192,189 @@ def quantize_sheet(im: Image.Image, max_colors: int = 128) -> Image.Image:
 # ---------------- Deterministic cleanup helpers ----------------
 
 def clean_repair_stray_plaque(repair_img: Image.Image) -> Image.Image:
-    """Paints matching weathered plaster over the stray tiny '17' plaque on Sửa Xe's left wall."""
+    """Clones genuine weathered concrete from directly above the stray slanted 'NHÀ TRỌ 17' plaque on Sửa Xe's left side wall."""
     out = repair_img.copy()
     w, h = out.size
-    d = ImageDraw.Draw(out)
-    # Left wall area around x=0.05..0.14, y=0.58..0.72
-    x0, x1 = int(w * 0.045), int(w * 0.14)
-    y0, y1 = int(h * 0.56), int(h * 0.72)
+    src = repair_img.copy()
+    spx = src.load()
     px = out.load()
-    for y in range(y0, y1):
-        for x in range(x0, x1):
+
+    # Exact measured slanted quad on 324x454 sprite (scaled proportionally if size ever changes)
+    # Note: remove the old plaque border cleanly without feathering dark frame pixels back in
+    x0 = int(round(w * 0.030))  # ~10
+    x1 = int(round(w * 0.125))  # ~40
+    top_l = int(round(h * 0.634))  # ~288
+    top_r = int(round(h * 0.652))  # ~296
+    bot_l = int(round(h * 0.752))  # ~341
+    bot_r = int(round(h * 0.772))  # ~350
+    src_shift_y = int(round(h * 0.130))  # ~59px upward onto clean plaster on the same wall
+
+    for x in range(x0, x1 + 1):
+        tx = (x - x0) / float(max(1, x1 - x0))
+        y_top = int(round(top_l * (1.0 - tx) + top_r * tx))
+        y_bot = int(round(bot_l * (1.0 - tx) + bot_r * tx))
+        for y in range(y_top, y_bot + 1):
+            if not (0 <= x < w and 0 <= y < h):
+                continue
+            _, _, _, a = spx[x, y]
+            if a == 0:
+                continue
+            sy = max(0, y - src_shift_y)
+            sr, sg, sb, sa = spx[x, sy]
+            if sa == 0:
+                continue
+            # Slight vertical weathering shade toward the lower wall
+            damp = int(round(((y - y_top) / float(max(1, y_bot - y_top))) * 8))
+            nr = max(40, min(225, sr - damp))
+            ng = max(40, min(225, sg - damp))
+            nb = max(40, min(225, sb - damp))
+            px[x, y] = (nr, ng, nb, 255)
+    return out
+
+
+def soften_vertical_foliage_edges(im: Image.Image, edge_w: int = 16) -> Image.Image:
+    """Carves organic scalloped leaf silhouettes along hard vertical crop borders of HCMUTE canopy."""
+    out = im.copy()
+    w, h = out.size
+    px = out.load()
+
+    def is_foliage(r: int, g: int, b: int) -> bool:
+        return (g > r + 4 and g > b + 4 and g < 210) or (r > 135 and g < 115 and b < 95)
+
+    for y in range(int(h * 0.62)):
+        # Deterministic organic wave combining two frequencies (zero random noise)
+        wave_l = int(6 + 5 * ((y * 17) % 11) / 10.0) if (y // 6) % 2 == 0 else int(3 + 4 * ((y * 7) % 5) / 4.0)
+        wave_r = int(5 + 6 * ((y * 13) % 11) / 10.0) if (y // 5) % 2 == 0 else int(2 + 5 * ((y * 19) % 7) / 6.0)
+        # Sculpt left border canopy
+        cut_l = min(edge_w, wave_l)
+        if y < int(h * 0.56):
+            for x in range(cut_l):
+                r, g, b, a = px[x, y]
+                if a > 0 and is_foliage(r, g, b):
+                    px[x, y] = (0, 0, 0, 0)
+            if cut_l < w and px[cut_l, y][3] > 0 and is_foliage(*px[cut_l, y][:3]):
+                px[cut_l, y] = OUTLINE
+        # Sculpt right border canopy (red flamboyant & green branches)
+        cut_r = min(edge_w, wave_r)
+        for dx in range(cut_r):
+            rx = w - 1 - dx
+            r, g, b, a = px[rx, y]
+            if a > 0 and is_foliage(r, g, b):
+                px[rx, y] = (0, 0, 0, 0)
+        edge_rx = w - 1 - cut_r
+        if edge_rx >= 0 and px[edge_rx, y][3] > 0 and is_foliage(*px[edge_rx, y][:3]):
+            px[edge_rx, y] = OUTLINE
+    return strip_tiny_specks(out, 18)
+
+
+def make_mint_scooter(scooter: Image.Image) -> Image.Image:
+    """Muted sage-mint/cream palette remap of parked scooter for visual variety."""
+    out = scooter.copy()
+    w, h = out.size
+    px = out.load()
+    for y in range(h):
+        for x in range(w):
             r, g, b, a = px[x, y]
             if a == 0:
                 continue
-            # Replace pale rectangular plaque & dark lettering with weathered warm-grey plaster
-            if r > 155 and g > 145 and b > 130 or (r < 95 and g < 90 and b < 85 and x > x0 + 3):
-                shade = ((x * 7 + y * 13) % 9) - 4
-                px[x, y] = (146 + shade, 134 + shade, 126 + shade, 255)
-    # Subtle vertical mortar grain
-    d.line([(x0 + 4, y0 + 2), (x0 + 4, y1 - 2)], fill=(122, 110, 104, 255))
+            # Remap warm cream body panels -> cool nostalgic Saigon sage-mint
+            if r > 165 and g > 148 and b > 120 and (r - b) > 14:
+                lum = int(r * 0.299 + g * 0.587 + b * 0.114)
+                px[x, y] = (
+                    max(60, min(230, int(lum * 0.78))),
+                    max(75, min(236, int(lum * 0.96 + 10))),
+                    max(70, min(228, int(lum * 0.88 + 6))),
+                    a,
+                )
     return out
+
+
+def make_wire_bird_frames() -> List[Image.Image]:
+    """2-frame perched Saigon sparrow silhouette (14x12) for overhead utility wires."""
+    def draw_bird(head_dx: int, head_dy: int) -> Image.Image:
+        im = Image.new("RGBA", (14, 12), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        # Tiny dark feet clutching wire
+        d.line([(5, 9), (5, 11)], fill=OUTLINE)
+        d.line([(8, 9), (8, 11)], fill=OUTLINE)
+        # Body
+        d.ellipse([3, 4, 10, 9], fill=(92, 82, 92, 255), outline=OUTLINE)
+        d.line([(5, 7), (8, 7)], fill=(166, 152, 146, 255))
+        # Tail
+        d.line([(2, 6), (0, 5)], fill=OUTLINE)
+        d.line([(3, 7), (1, 6)], fill=(68, 58, 68, 255))
+        # Head & beak
+        hx, hy = 8 + head_dx, 2 + head_dy
+        d.ellipse([hx, hy, hx + 4, hy + 4], fill=(102, 88, 92, 255), outline=OUTLINE)
+        d.point((hx + 2, hy + 2), fill=(240, 232, 218, 255))
+        d.point((hx + 4, hy + 2), fill=(214, 174, 96, 255))
+        return im
+
+    return [draw_bird(0, 0), draw_bird(0, 1)]
+
+
+def make_fg_railing() -> Image.Image:
+    """Weathered Saigon dark-iron roadside pedestrian guardrail (160x54, anchor 0,54)."""
+    w, h = 160, 54
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    iron = (62, 66, 78, 255)
+    iron_hi = (118, 126, 142, 255)
+    iron_sh = (38, 40, 50, 255)
+
+    # Vertical posts every 80px
+    for px_x in (0, 78, 156):
+        d.rectangle([px_x, 4, px_x + 5, 53], fill=iron, outline=OUTLINE)
+        d.line([(px_x + 1, 6), (px_x + 1, 52)], fill=iron_hi)
+        d.rectangle([px_x - 1, 2, px_x + 6, 6], fill=iron_hi, outline=OUTLINE)
+
+    # Twin horizontal bars with warm/cool specular edge
+    for ry in (10, 28):
+        d.rectangle([0, ry, w - 1, ry + 5], fill=iron, outline=OUTLINE)
+        d.line([(0, ry + 1), (w - 1, ry + 1)], fill=iron_hi)
+        d.line([(0, ry + 4), (w - 1, ry + 4)], fill=iron_sh)
+
+    # Vertical balusters spaced cleanly between posts
+    for bx in range(16, 152, 16):
+        if abs(bx - 78) < 6:
+            continue
+        d.rectangle([bx, 15, bx + 2, 28], fill=iron_sh, outline=OUTLINE)
+        d.line([(bx + 1, 16), (bx + 1, 27)], fill=iron_hi)
+        d.rectangle([bx, 33, bx + 2, 53], fill=iron_sh, outline=OUTLINE)
+        d.line([(bx + 1, 34), (bx + 1, 52)], fill=iron_hi)
+
+    # Subtle weathered rust speckles on lower bolts
+    for rx, ry in ((24, 30), (96, 12), (134, 31)):
+        d.point((rx, ry), fill=(116, 78, 62, 255))
+    return im
+
+
+def make_headlight_cone() -> Image.Image:
+    """Opaque RGB-on-black warm pixel-stepped headlight beam (96x44, anchor 96,22 facing LEFT).
+    Drawn with globalCompositeOperation = 'screen' so black adds zero light while surviving
+    128-color quantization and hard alpha binarization cleanly."""
+    w, h = 96, 44
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 255))
+    px = im.load()
+    for x in range(w):
+        t = x / float(w - 1)  # 0 = far fade tip (left), 1 = lamp origin (right)
+        half_span = 4.0 + (1.0 - t) * 18.0
+        cy = h / 2.0
+        for y in range(h):
+            dy = abs(y - cy)
+            if dy > half_span:
+                continue
+            edge = 1.0 - (dy / half_span) ** 1.5
+            strength = max(0.0, min(1.0, (t ** 1.35) * edge))
+            if strength < 0.03:
+                continue
+            # Quantized 32-bit warm amber step feel (8 steps)
+            step = int(strength * 8.0 + 0.5) / 8.0
+            r = int(round(255 * step))
+            g = int(round(218 * step))
+            b = int(round(138 * step))
+            px[x, y] = (r, g, b, 255)
+    return im
 
 
 def remap_blue_cardigan_to_cream(im: Image.Image) -> Image.Image:
@@ -398,78 +562,27 @@ def make_bus_shelter() -> Image.Image:
     return im
 
 
-def make_city_bus(doors_open: bool = False) -> Image.Image:
-    """
-    Handcrafted 32-bit pixel-art Saigon urban bus (192x86, anchor 96,82, facing LEFT).
-    Forest-teal & warm cream livery (zero #00FF00 neon) matching #2d2232 outlines.
-    """
-    w, h = 192, 86
-    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-
-    # Roof AC unit
-    d.rectangle([52, 6, 126, 16], fill=(216, 212, 202, 255), outline=OUTLINE)
-    d.rectangle([58, 9, 120, 12], fill=(168, 166, 162, 255))
-    for vx in range(62, 118, 8):
-        d.line([(vx, 9), (vx, 13)], fill=(104, 106, 112, 255))
-
-    # Main bus body shell
-    d.rectangle([8, 16, 184, 72], fill=(240, 232, 212, 255), outline=OUTLINE)
-    d.line([(10, 18), (182, 18)], fill=(252, 246, 232, 255))
-    # Iconic Saigon lower teal-emerald & navy livery stripe
-    d.rectangle([9, 48, 183, 71], fill=(38, 116, 118, 255))
-    d.rectangle([9, 44, 183, 48], fill=(238, 194, 78, 255))
-    d.rectangle([9, 64, 183, 71], fill=(28, 84, 90, 255))
-    d.rectangle([8, 70, 184, 74], fill=(64, 62, 72, 255), outline=OUTLINE)
-
-    # Front windshield on left edge
-    d.rectangle([10, 22, 28, 43], fill=(96, 146, 168, 255), outline=OUTLINE)
-    d.line([(13, 24), (24, 38)], fill=(192, 228, 242, 255), width=2)
-    # Amber destination board above windshield
-    d.rectangle([12, 18, 44, 22], fill=(42, 36, 46, 255))
-    d.line([(16, 20), (36, 20)], fill=(252, 208, 104, 255))
-
-    # Side passenger windows
-    for wx in (34, 64, 94, 124, 152):
-        if wx == 34 or wx == 124:
-            continue  # Space reserved for front/mid folding passenger doors
-        d.rectangle([wx, 23, wx + 24, 42], fill=(82, 128, 154, 255), outline=OUTLINE)
-        d.line([(wx + 4, 25), (wx + 12, 40)], fill=(176, 214, 232, 255), width=2)
-        d.line([(wx + 10, 25), (wx + 15, 34)], fill=(224, 242, 248, 255))
-
-    # Front & middle folding passenger doors
-    for dx0 in (32, 122):
-        if doors_open:
-            d.rectangle([dx0, 23, dx0 + 26, 69], fill=(58, 46, 42, 255), outline=OUTLINE)
-            # Warm lit interior steps for boarding visibility
-            d.rectangle([dx0 + 2, 25, dx0 + 24, 52], fill=(246, 208, 132, 255))
-            d.rectangle([dx0 + 4, 56, dx0 + 22, 60], fill=(144, 138, 132, 255))
-            d.rectangle([dx0 + 4, 62, dx0 + 22, 66], fill=(116, 110, 108, 255))
-            # Folded door leaves flanking opening
-            d.rectangle([dx0 - 2, 24, dx0 + 3, 68], fill=(38, 116, 118, 255), outline=OUTLINE)
-            d.rectangle([dx0 + 23, 24, dx0 + 28, 68], fill=(38, 116, 118, 255), outline=OUTLINE)
-        else:
-            d.rectangle([dx0, 23, dx0 + 26, 69], fill=(46, 126, 128, 255), outline=OUTLINE)
-            d.line([(dx0 + 13, 24), (dx0 + 13, 68)], fill=OUTLINE)
-            d.rectangle([dx0 + 3, 26, dx0 + 11, 44], fill=(104, 152, 174, 255), outline=OUTLINE)
-            d.rectangle([dx0 + 15, 26, dx0 + 23, 44], fill=(104, 152, 174, 255), outline=OUTLINE)
-
-    # Headlight (left) & taillight (right)
-    d.rectangle([7, 54, 12, 62], fill=(252, 238, 172, 255), outline=OUTLINE)
-    d.rectangle([180, 52, 185, 62], fill=(214, 72, 66, 255), outline=OUTLINE)
-    # Front bumper
-    d.rectangle([6, 68, 24, 74], fill=(74, 76, 86, 255), outline=OUTLINE)
-    # Subtle route number patch on side
-    d.rectangle([68, 52, 92, 61], fill=(248, 240, 218, 255), outline=OUTLINE)
-    d.line([(72, 56), (88, 56)], fill=(38, 116, 118, 255))
-
-    # Rubber tires & shaded hubcaps
-    for tx in (44, 146):
-        d.ellipse([tx - 12, 62, tx + 12, 84], fill=(38, 34, 42, 255), outline=OUTLINE)
-        d.ellipse([tx - 6, 68, tx + 6, 78], fill=(166, 168, 176, 255), outline=OUTLINE)
-        d.ellipse([tx - 2, 71, tx + 2, 75], fill=(82, 84, 94, 255))
-
-    return im
+def make_city_bus_open_from_closed(closed: Image.Image) -> Image.Image:
+    """Opens front & middle passenger doors on the AI city bus sprite while preserving exact hull & wheels."""
+    out = closed.copy()
+    d = ImageDraw.Draw(out)
+    # Exact measured front (x=18..37) and middle (x=108..127) door openings on 204x86 sprite
+    for dx0, dx1 in ((18, 37), (108, 127)):
+        y0, y1 = 23, 71
+        # Dark recessed doorway interior
+        d.rectangle([dx0, y0, dx1, y1], fill=(56, 46, 44, 255), outline=OUTLINE)
+        # Warm lit cabin interior upper zone
+        d.rectangle([dx0 + 2, y0 + 2, dx1 - 2, y0 + 26], fill=(244, 206, 134, 255))
+        d.line([(dx0 + 2, y0 + 18), (dx1 - 2, y0 + 18)], fill=(214, 168, 102, 255))
+        # Recessed bus entry handrail & boarding steps
+        d.line([(dx0 + 6, y0 + 6), (dx0 + 6, y1 - 8)], fill=(196, 198, 204, 255))
+        d.rectangle([dx0 + 2, y1 - 15, dx1 - 2, y1 - 11], fill=(142, 138, 134, 255))
+        d.rectangle([dx0 + 2, y1 - 9, dx1 - 2, y1 - 5], fill=(108, 104, 106, 255))
+        d.rectangle([dx0 + 2, y1 - 3, dx1 - 2, y1 - 1], fill=(76, 72, 78, 255))
+        # Folded door leaves flanking the open portal
+        d.rectangle([dx0 - 1, y0 + 1, dx0 + 2, y1 - 1], fill=(46, 118, 106, 255), outline=OUTLINE)
+        d.rectangle([dx1 - 2, y0 + 1, dx1 + 1, y1 - 1], fill=(46, 118, 106, 255), outline=OUTLINE)
+    return out
 
 
 def make_bus_bay_marking() -> Image.Image:
@@ -825,26 +938,34 @@ def make_falling_leaf_frames() -> List[Image.Image]:
 
 
 def make_sidewalk_tile() -> Image.Image:
-    size = 96
-    im = Image.new("RGBA", (size, size), (212, 178, 164, 255))
+    """Seamless 192x96 (6x3 slabs) Saigon pink-ochre terrazzo sidewalk with subtle weathering & hairline cracks."""
+    w, h = 192, 96
+    im = Image.new("RGBA", (w, h), (212, 178, 164, 255))
     d = ImageDraw.Draw(im)
     tile = 32
     for row in range(3):
-        for col in range(3):
+        damp = 8 if row == 0 else (2 if row == 1 else 0)
+        for col in range(6):
             x0, y0 = col * tile, row * tile
             x1, y1 = x0 + tile - 1, y0 + tile - 1
-            shade = ((row * 3 + col * 5) % 3) * 4
-            base = (210 + shade, 172 + shade // 2, 160 + shade // 2, 255)
-            inner = (224 + shade // 2, 188 + shade // 2, 176, 255)
-            grout = (144, 114, 110, 255)
-            hi = (238, 204, 192, 255)
+            shade = ((row * 5 + col * 7) % 4) * 3 - 3
+            base = (210 + shade - damp, 172 + shade // 2 - damp, 160 + shade // 2 - damp // 2, 255)
+            inner = (224 + shade // 2 - damp, 188 + shade // 2 - damp, 176 - damp // 2, 255)
+            grout = (140 - damp, 110 - damp, 106 - damp // 2, 255)
+            hi = (238 - damp, 204 - damp, 192 - damp // 2, 255)
             d.rectangle([x0, y0, x1, y1], fill=base, outline=grout)
             d.line([(x0 + 1, y0 + 1), (x1 - 2, y0 + 1)], fill=hi)
             d.line([(x0 + 1, y0 + 1), (x0 + 1, y1 - 2)], fill=hi)
-            d.rectangle([x0 + 7, y0 + 7, x1 - 7, y1 - 7], outline=(172, 138, 130, 255))
+            d.rectangle([x0 + 7, y0 + 7, x1 - 7, y1 - 7], outline=(168 - damp, 134 - damp, 126 - damp // 2, 255))
             d.rectangle([x0 + 8, y0 + 8, x1 - 8, y1 - 8], fill=inner)
             for ox, oy in ((x0 + 2, y0 + 2), (x1 - 4, y0 + 2), (x0 + 2, y1 - 4), (x1 - 4, y1 - 4)):
-                d.rectangle([ox, oy, ox + 2, oy + 2], fill=(186, 148, 140, 255))
+                d.rectangle([ox, oy, ox + 2, oy + 2], fill=(184 - damp, 146 - damp, 138 - damp // 2, 255))
+            # Occasional delicate hairline slab crack (curated, not random noise)
+            if (row == 1 and col == 2) or (row == 2 and col == 5):
+                d.line([(x0 + 4, y0 + 10), (x0 + 11, y0 + 14), (x0 + 16, y0 + 22)], fill=(138, 108, 106, 255))
+            # Subtle mossy corner tint near wall seam
+            if row == 0 and col in (0, 3):
+                d.rectangle([x0 + 1, y0 + 1, x0 + 6, y0 + 3], fill=(152, 144, 126, 255))
     return im
 
 
@@ -871,24 +992,30 @@ def make_drain_grate() -> Image.Image:
 
 
 def make_road_tile() -> Image.Image:
-    w, h = 160, 128
-    im = Image.new("RGBA", (w, h), (104, 102, 114, 255))
+    """Seamless 320x128 weathered Saigon asphalt road with soft tire tracks, subtle repair patch & crisp dashes."""
+    w, h = 320, 128
+    im = Image.new("RGBA", (w, h), (102, 100, 112, 255))
     d = ImageDraw.Draw(im)
-    d.rectangle([0, 0, w - 1, 6], fill=(84, 82, 94, 255))
-    d.rectangle([0, 7, w - 1, 14], fill=(96, 94, 108, 255))
-    d.rectangle([0, 34, w - 1, 52], fill=(98, 96, 108, 255))
-    d.rectangle([0, 82, w - 1, 100], fill=(98, 96, 108, 255))
-    for sx, sy in (
-        (14, 22), (48, 30), (96, 18), (132, 42), (24, 96), (72, 110),
-        (118, 92), (144, 108), (64, 46), (112, 74), (36, 72), (148, 28),
-    ):
-        d.rectangle([sx, sy, sx + 2, sy], fill=(120, 118, 130, 255))
-        d.point((sx + 1, sy + 1), fill=(86, 84, 96, 255))
-    d.line([(20, 18), (32, 22), (42, 20)], fill=(72, 70, 82, 255))
-    d.line([(106, 106), (118, 102), (128, 105)], fill=(72, 70, 82, 255))
-    d.rectangle([18, 62, 78, 67], fill=(218, 214, 212, 255))
-    d.rectangle([18, 67, 78, 68], fill=(168, 164, 168, 255))
-    d.rectangle([118, 62, 159, 67], fill=(218, 214, 212, 255))
+    # Soft curb gutter shadow apron
+    d.rectangle([0, 0, w - 1, 5], fill=(74, 72, 86, 255))
+    d.rectangle([0, 6, w - 1, 13], fill=(88, 86, 100, 255))
+    d.rectangle([0, 14, w - 1, 20], fill=(96, 94, 106, 255))
+    # Subtle worn tire track bands
+    d.rectangle([0, 32, w - 1, 52], fill=(95, 93, 105, 255))
+    d.rectangle([0, 80, w - 1, 102], fill=(95, 93, 105, 255))
+    # Lower foreground edge darkening for smooth depth transition
+    d.rectangle([0, 116, w - 1, 127], fill=(90, 88, 102, 255))
+    # Faint asphalt repair patch seam (subtle real-world storytelling, zero loud noise)
+    d.rectangle([176, 86, 246, 112], fill=(90, 88, 100, 255), outline=(78, 76, 90, 255))
+    # Crisp subtle dashed white lane divider across center (every 160px repeats seamlessly)
+    for ox in (0, 160):
+        d.rectangle([ox + 18, 61, ox + 78, 66], fill=(216, 212, 210, 255))
+        d.rectangle([ox + 18, 66, ox + 78, 67], fill=(162, 158, 164, 255))
+        d.rectangle([ox + 118, 61, ox + 159, 66], fill=(216, 212, 210, 255))
+        d.rectangle([ox + 118, 66, ox + 159, 67], fill=(162, 158, 164, 255))
+    # Sparse subtle aggregate sheen highlights
+    for sx, sy in ((42, 28), (118, 44), (206, 26), (284, 92), (76, 104), (154, 88)):
+        d.rectangle([sx, sy, sx + 3, sy], fill=(116, 114, 126, 255))
     return im
 
 
@@ -1041,19 +1168,22 @@ def main() -> None:
     )
     bldg_hem18 = strip_tiny_specks(crop_and_clean(raw["right_bldg"], (421, 290, 667, 662), (232, 360)), 18)
     noticeboard = crop_and_clean(raw["right_bldg"], (665, 482, 817, 658), (76, 90))
-    bldg_hcmute = strip_tiny_specks(crop_and_clean(raw["right_bldg"], (829, 142, 1324, 652), (490, 506)), 18)
-    bus_shelter = make_bus_shelter()
-    bus_closed = make_city_bus(doors_open=False)
-    bus_open = make_city_bus(doors_open=True)
+    bldg_hcmute = soften_vertical_foliage_edges(
+        strip_tiny_specks(crop_and_clean(raw["right_bldg"], (829, 142, 1324, 652), (490, 506)), 18),
+        edge_w=16,
+    )
+    bus_shelter = strip_tiny_specks(crop_and_clean(raw["bus_stop"], (50, 205, 605, 561), (238, 150)), 16)
+    bus_closed = strip_tiny_specks(crop_and_clean(raw["bus_stop"], (635, 274, 1299, 561), (204, 86)), 16)
+    bus_open = make_city_bus_open_from_closed(bus_closed)
     _, res = pack_row(
         [
             ("hd_bldg_repair", [bldg_repair], 162, 454, None, None),
             ("hd_bldg_hem18", [bldg_hem18], 116, 360, None, None),
             ("hd_prop_noticeboard", [noticeboard], 38, 88, None, {"w": 64, "h": 14, "offsetX": -32, "offsetY": -12}),
             ("hd_bldg_hcmute", [bldg_hcmute], 245, 506, None, None),
-            ("hd_bldg_bus_shelter", [bus_shelter], 112, 166, None, {"w": 196, "h": 24, "offsetX": -98, "offsetY": -22}),
-            ("hd_city_bus_closed", [bus_closed], 96, 82, None, None),
-            ("hd_city_bus_open", [bus_open], 96, 82, None, None),
+            ("hd_bldg_bus_shelter", [bus_shelter], 119, 148, None, {"w": 204, "h": 24, "offsetX": -102, "offsetY": -22}),
+            ("hd_city_bus_closed", [bus_closed], 102, 82, None, None),
+            ("hd_city_bus_open", [bus_open], 102, 82, None, None),
         ],
         "hdRightArch",
         "hd-right-arch-sheet.png",
@@ -1097,6 +1227,7 @@ def main() -> None:
             ("hd_utility_pole", [pole], 43, 254, None, {"w": 22, "h": 12, "offsetX": -11, "offsetY": -10}),
             ("hd_potted_plant", [plant], 31, 68, None, None),
             ("hd_parked_scooter", [scooter], 47, 65, None, {"w": 82, "h": 16, "offsetX": -41, "offsetY": -14}),
+            ("hd_parked_scooter_mint", [make_mint_scooter(scooter)], 47, 65, None, {"w": 82, "h": 16, "offsetX": -41, "offsetY": -14}),
             ("hd_parked_bicycle", [bicycle], 49, 61, None, {"w": 84, "h": 14, "offsetX": -42, "offsetY": -12}),
             ("hd_sleeping_dog", [dog0, dog1], 28, 22, 1100, None),
             ("hd_calico_cat", cat_frames, 21, 38, 220, None),
@@ -1104,6 +1235,7 @@ def main() -> None:
             ("hd_dog_shaded", make_lifestyle_2(dog_shaded0, -1, 0.55), 32, 27, 1250, None),
             ("hd_coffee_steam", make_coffee_steam_frames(), 12, 38, 320, None),
             ("hd_pipe_wisp", make_pipe_wisp_frames(), 8, 22, 460, None),
+            ("hd_wire_bird", make_wire_bird_frames(), 7, 11, 950, None),
         ],
         "hdProps",
         "hd-props-sheet.png",
@@ -1211,6 +1343,8 @@ def main() -> None:
             ("hd_bus_bay_marking", [make_bus_bay_marking()], 0, 0, None, None),
             ("hd_fg_flowers", [fg_flowers], 104, 116, None, None),
             ("hd_fg_leaves", [fg_leaves], 88, 138, None, None),
+            ("hd_fg_railing", [make_fg_railing()], 0, 54, None, None),
+            ("hd_headlight_cone", [make_headlight_cone()], 96, 22, None, None),
             ("hd_fallen_leaf", make_falling_leaf_frames(), 6, 4, 420, None),
         ],
         "hdGroundFg",

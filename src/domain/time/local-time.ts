@@ -41,6 +41,7 @@ export interface LocalTimeSnapshot {
   hour: number;
   minute: number;
   second: number;
+  formattedHour: string;
   formattedTime: string;
   lightingPeriod: LightingPeriod;
 }
@@ -175,6 +176,7 @@ export function getLocalTimeSnapshot(
   const safeDate = Number.isNaN(date.getTime()) ? new Date() : date;
   const parts = extractLocalParts(safeDate, resolved.timeZone);
   const isoDate = `${parts.year}-${parts.month}-${parts.day}`;
+  const formattedHour = `${String(parts.hour).padStart(2, "0")}h`;
   const formattedTime = `${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;
 
   return {
@@ -184,6 +186,7 @@ export function getLocalTimeSnapshot(
     hour: parts.hour,
     minute: parts.minute,
     second: parts.second,
+    formattedHour,
     formattedTime,
     lightingPeriod: getLightingPeriodForHour(parts.hour),
   };
@@ -282,4 +285,14 @@ export function getLightingPeriodLabel(period: LightingPeriod): string {
     case "night":
       return "Night";
   }
+}
+
+/**
+ * Formats the public hourly atmosphere badge without implying a live minute-by-minute clock.
+ * Example: `17h · Dusk`
+ */
+export function formatHourlyAtmosphereLabel(
+  snapshot: Pick<LocalTimeSnapshot, "formattedHour" | "lightingPeriod">,
+): string {
+  return `${snapshot.formattedHour} · ${getLightingPeriodLabel(snapshot.lightingPeriod)}`;
 }

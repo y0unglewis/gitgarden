@@ -147,7 +147,7 @@ export function AlleyExperience() {
       const next = getLocalTimeSnapshot(now, activeTz);
       setTimeState((prev) =>
         prev.isoDate === next.isoDate &&
-        prev.formattedTime === next.formattedTime &&
+        prev.hour === next.hour &&
         prev.timeZone === next.timeZone &&
         prev.lightingPeriod === next.lightingPeriod &&
         prev.source === next.source
@@ -390,6 +390,7 @@ export function AlleyExperience() {
       data-timezone={timeState.timeZone}
       data-local-date={timeState.isoDate}
       data-lighting={lightingMode}
+      data-scene-seed={String(scene.seed)}
       className="relative h-[100dvh] w-screen overflow-hidden"
     >
       <AlleyViewport

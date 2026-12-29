@@ -124,7 +124,7 @@ test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hard
     await expect(page.getByTestId("demo-data-badge")).toContainText("Demo Data");
     await expect(page.getByTestId("lighting-btn-day")).toHaveCount(0);
     await expect(page.getByTestId("lighting-btn-night")).toHaveCount(0);
-    await expect(page.getByTestId("local-time-badge")).toContainText("12:00 - Day");
+    await expect(page.getByTestId("local-time-badge")).toContainText("12h · Day");
 
     const hasDebugGlobal = await page.evaluate(
       () => typeof (window as unknown as { __GITHEM_DEBUG__?: unknown }).__GITHEM_DEBUG__ !== "undefined",
@@ -149,10 +149,10 @@ test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hard
 
   test("applies automatic Dawn, Day, Dusk, and Night lighting from local time and timezone", async ({ page }) => {
     const cases: Array<{ time: string; tz: string; expectedLighting: string; expectedBadge: string; expectedRoom17: string }> = [
-      { time: "2026-05-10T05:30:00Z", tz: "UTC", expectedLighting: "dawn", expectedBadge: "05:30 - Dawn", expectedRoom17: "false" },
-      { time: "2026-05-10T12:00:00Z", tz: "UTC", expectedLighting: "day", expectedBadge: "12:00 - Day", expectedRoom17: "false" },
-      { time: "2026-05-10T17:30:00Z", tz: "UTC", expectedLighting: "dusk", expectedBadge: "17:30 - Dusk", expectedRoom17: "true" },
-      { time: "2026-05-10T21:00:00Z", tz: "UTC", expectedLighting: "night", expectedBadge: "21:00 - Night", expectedRoom17: "true" },
+      { time: "2026-05-10T05:30:00Z", tz: "UTC", expectedLighting: "dawn", expectedBadge: "05h · Dawn", expectedRoom17: "false" },
+      { time: "2026-05-10T12:00:00Z", tz: "UTC", expectedLighting: "day", expectedBadge: "12h · Day", expectedRoom17: "false" },
+      { time: "2026-05-10T17:30:00Z", tz: "UTC", expectedLighting: "dusk", expectedBadge: "17h · Dusk", expectedRoom17: "true" },
+      { time: "2026-05-10T21:00:00Z", tz: "UTC", expectedLighting: "night", expectedBadge: "21h · Night", expectedRoom17: "true" },
     ];
 
     for (const c of cases) {
@@ -176,14 +176,14 @@ test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hard
 
     await page.getByTestId("info-panel-btn").click();
     await page.getByTestId("timezone-select").selectOption("Asia/Tokyo");
-    await expect(page.getByTestId("local-time-badge")).toContainText("21:00 - Night");
-    await expect(page.getByTestId("timezone-current-display")).toContainText("2026-05-10 21:00 (Night)");
+    await expect(page.getByTestId("local-time-badge")).toContainText("21h · Night");
+    await expect(page.getByTestId("timezone-current-display")).toContainText("2026-05-10 · 21h · Night");
 
     // Reload without ?tz= override: persisted Asia/Tokyo remains active
     await page.reload();
     await waitForCanvasReady(page);
     await expect(page.getByTestId("alley-experience")).toHaveAttribute("data-timezone", "Asia/Tokyo");
-    await expect(page.getByTestId("local-time-badge")).toContainText("21:00 - Night");
+    await expect(page.getByTestId("local-time-badge")).toContainText("21h · Night");
 
     await page.getByTestId("info-panel-btn").click();
     await page.getByTestId("timezone-reset-btn").click();
@@ -568,5 +568,88 @@ test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hard
     await page.goto("/?freezeClock=1&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC&focus=komorebi");
     await waitForCanvasReady(page);
     expect(await captureCanvasPng()).toMatchSnapshot("phase14-detail-komorebi.png");
+  });
+
+  test("automatically transitions 16:59 -> 17:00 Day to Dusk while preserving simulation, seed, and camera", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.clock.install({ time: new Date("2026-05-10T16:59:50Z") });
+    await page.goto("/?fixture=high-activity&tz=UTC");
+    await waitForCanvasReady(page);
+
+    const root = page.getByTestId("alley-experience");
+    await expect(root).toHaveAttribute("data-lighting", "day");
+    await expect(page.getByTestId("local-time-badge")).toHaveText("16h · Day");
+
+    await page.getByTestId("camera-zoom-in").click();
+    await page.mouse.move(640, 400);
+    await page.mouse.down();
+    await page.mouse.move(560, 400, { steps: 4 });
+    await page.mouse.up();
+
+    // Advance live animation frames before crossing 17:00
+    await page.clock.runFor(450);
+
+    const before = await readCanvasStats(page);
+    const seedBefore = await root.getAttribute("data-scene-seed");
+    expect(before.simElapsed).toBeGreaterThan(150);
+
+    await page.clock.fastForward(15_000);
+    await expect(root).toHaveAttribute("data-lighting", "dusk");
+    await expect(page.getByTestId("local-time-badge")).toHaveText("17h · Dusk");
+    await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-lighting", "dusk");
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+    const after = await readCanvasStats(page);
+    const seedAfter = await root.getAttribute("data-scene-seed");
+    expect(seedAfter).toBe(seedBefore);
+    expect(after.simElapsed).toBeGreaterThanOrEqual(before.simElapsed);
+    expect(after.zoom).toBeCloseTo(before.zoom, 2);
+    expect(after.centerX).toBeCloseTo(before.centerX, 1);
+    expect(after.centerY).toBeCloseTo(before.centerY, 1);
+  });
+
+  test("automatically regenerates date-based scene seed when crossing local midnight", async ({ page }) => {
+    await page.clock.install({ time: new Date("2026-05-10T23:59:50Z") });
+    await page.goto("/?fixture=medium-activity&tz=UTC");
+    await waitForCanvasReady(page);
+
+    const root = page.getByTestId("alley-experience");
+    await expect(root).toHaveAttribute("data-local-date", "2026-05-10");
+    await expect(page.getByTestId("local-time-badge")).toHaveText("23h · Night");
+    const seedBefore = await root.getAttribute("data-scene-seed");
+    expect(seedBefore).toBeTruthy();
+
+    await page.clock.fastForward(15_000);
+    await expect(root).toHaveAttribute("data-local-date", "2026-05-11");
+    await expect(page.getByTestId("local-time-badge")).toHaveText("00h · Night");
+    const seedAfter = await root.getAttribute("data-scene-seed");
+    expect(seedAfter).not.toBe(seedBefore);
+  });
+
+  test("refreshes local-time lighting when returning to a previously hidden/suspended tab", async ({ page }) => {
+    await page.clock.install({ time: new Date("2026-05-10T16:30:00Z") });
+    await page.goto("/?fixture=medium-activity&tz=UTC");
+    await waitForCanvasReady(page);
+
+    const root = page.getByTestId("alley-experience");
+    await expect(root).toHaveAttribute("data-lighting", "day");
+    await expect(page.getByTestId("local-time-badge")).toHaveText("16h · Day");
+
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", { value: true, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+
+    // Jump wall-clock time without firing scheduled timers (simulating OS sleep / suspended tab)
+    await page.clock.setSystemTime(new Date("2026-05-10T19:15:00Z"));
+    await expect(root).toHaveAttribute("data-lighting", "day");
+
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", { value: false, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+
+    await expect(root).toHaveAttribute("data-lighting", "night");
+    await expect(page.getByTestId("local-time-badge")).toHaveText("19h · Night");
   });
 });

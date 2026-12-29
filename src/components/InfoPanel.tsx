@@ -3,7 +3,7 @@
 import { SITE_CONFIG } from "@/config/site";
 import {
   COMMON_TIMEZONES,
-  getLightingPeriodLabel,
+  formatHourlyAtmosphereLabel,
   type LocalTimeSnapshot,
 } from "@/domain/time/local-time";
 import type { LightingMode } from "@/engine/scene-types";
@@ -66,23 +66,23 @@ export function InfoPanel({
         campus entrance.
       </p>
 
-      {/* Local Time & Timezone Settings */}
+      {/* Local Hour & Timezone Settings */}
       <div className="mt-3 border-t border-current/15 pt-2.5 space-y-2">
         <div className="flex items-center justify-between gap-2">
           <p className="font-mono text-[10px] uppercase tracking-wider opacity-80">
-            Local Time &amp; Timezone
+            Local Hour &amp; Timezone
           </p>
           <span
             data-testid="timezone-current-display"
             className="font-mono text-[10px] opacity-90"
           >
-            {timeState.isoDate} {timeState.formattedTime} ({getLightingPeriodLabel(timeState.lightingPeriod)})
+            {timeState.isoDate} · {formatHourlyAtmosphereLabel(timeState)}
           </span>
         </div>
 
         <p className={`text-[11px] ${muted}`}>
           Active timezone: <code className="font-mono text-[10px]">{timeState.timeZone}</code>{" "}
-          ({preferredTimeZone ? "custom" : "device local"})
+          ({preferredTimeZone ? "custom" : "device local"}) - updates hourly
         </p>
 
         <div className="flex items-center gap-1.5">
@@ -165,10 +165,11 @@ export function InfoPanel({
 
       <div className="mt-3 border-t border-current/15 pt-2.5 text-[11px] space-y-1.5">
         <p className={muted}>
-          Demo mode (Phase 1.4): lighting and daily scene variation follow your local time and
-          selected timezone (Dawn 05-06, Day 07-16, Dusk 17-18, Night 19-04). Activity fixtures,
-          NPCs, road traffic, and animals remain deterministic demo data; live GitHub integration
-          and historical diary are not implemented yet.
+          Demo mode (Phase 1.4): lighting and daily scene variation update automatically at each
+          local hour boundary for your selected timezone (Dawn 05-06, Day 07-16, Dusk 17-18,
+          Night 19-04, without minute polling). Activity fixtures, NPCs, road traffic, and animals
+          remain deterministic demo data; live GitHub integration and historical diary are not
+          implemented yet.
         </p>
         <p data-testid="hcmute-disclaimer" className={muted}>
           Disclaimer: GitHem is an independent creative project and is not affiliated with or

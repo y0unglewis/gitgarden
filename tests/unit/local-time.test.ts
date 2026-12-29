@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { parsePreviewParams } from "@/domain/preview-params";
 import {
   computeMsUntilNextHourBoundary,
+  formatHourlyAtmosphereLabel,
   getDeviceTimeZone,
   getLightingPeriodForHour,
   getLocalTimeSnapshot,
@@ -23,6 +24,21 @@ describe("Local time domain module", () => {
     expect(getLightingPeriodForHour(19)).toBe("night");
     expect(getLightingPeriodForHour(0)).toBe("night");
     expect(getLightingPeriodForHour(23)).toBe("night");
+  });
+
+  it("formats honest hourly atmosphere labels without minute-by-minute claims", () => {
+    const cases: Array<{ iso: string; expectedHour: string; expectedLabel: string }> = [
+      { iso: "2026-05-10T00:42:00Z", expectedHour: "00h", expectedLabel: "00h · Night" },
+      { iso: "2026-05-10T05:15:00Z", expectedHour: "05h", expectedLabel: "05h · Dawn" },
+      { iso: "2026-05-10T12:59:00Z", expectedHour: "12h", expectedLabel: "12h · Day" },
+      { iso: "2026-05-10T17:01:00Z", expectedHour: "17h", expectedLabel: "17h · Dusk" },
+      { iso: "2026-05-10T21:30:00Z", expectedHour: "21h", expectedLabel: "21h · Night" },
+    ];
+    for (const c of cases) {
+      const snap = getLocalTimeSnapshot(new Date(c.iso), "UTC");
+      expect(snap.formattedHour).toBe(c.expectedHour);
+      expect(formatHourlyAtmosphereLabel(snap)).toBe(c.expectedLabel);
+    }
   });
 
   it("validates IANA timezones and safely rejects invalid or prototype keys", () => {

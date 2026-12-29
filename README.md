@@ -28,7 +28,7 @@ GitHem không phải công cụ chấm điểm năng suất hay trò chơi cày 
 - **Ánh sáng tự động theo giờ địa phương (`src/domain/time/local-time.ts`):**
   - Module thuần TypeScript dùng native `Intl.DateTimeFormat`, hỗ trợ múi giờ thiết bị mặc định, múi giờ IANA tùy chọn, đồng hồ có thể chèn cho kiểm thử, xử lý DST, múi giờ lệch nửa giờ (`+05:30`) và phần tư giờ (`+05:45`).
   - 4 giai đoạn ánh sáng nghệ thuật (không phải tính toán thiên văn): `Dawn` (`05:00-06:59`), `Day` (`07:00-16:59`), `Dusk` (`17:00-18:59`), `Night` (`19:00-04:59`).
-  - Đã bỏ nút đổi Day/Night thủ công khỏi giao diện người dùng bình thường; thay bằng huy hiệu giờ địa phương chỉ đọc trên thanh HUD trên cùng và mục **Local Time & Timezone** trong panel `Info` (lưu cục bộ, fallback an toàn khi `localStorage` lỗi hoặc múi giờ không hợp lệ).
+  - Đã bỏ nút đổi Day/Night thủ công khỏi giao diện người dùng bình thường; thay bằng huy hiệu giờ và giai đoạn ánh sáng chỉ đọc (ví dụ `17h · Dusk`) trên thanh HUD trên cùng để không gợi ý sai là đồng hồ cập nhật từng phút, kèm mục **Local Hour & Timezone** trong panel `Info` (lưu cục bộ, fallback an toàn khi `localStorage` lỗi hoặc múi giờ không hợp lệ).
   - Tự lên lịch đúng mốc đổi giờ tiếp theo bằng `setTimeout` (không polling liên tục mỗi giây/phút), đồng thời cập nhật lại khi tab hiển thị trở lại (`visibilitychange`) hoặc cửa sổ lấy lại focus (`focus`).
   - Chuyển giai đoạn ánh sáng giữ nguyên trạng thái mô phỏng NPC, giao thông, thú cưng, `elapsedMs`, seed ngày, camera, zoom và Focus Mode.
 - **Biến thể ngẫu nhiên xác định theo ngày (`calendarDate`):**

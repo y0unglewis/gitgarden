@@ -1,7 +1,7 @@
 "use client";
 
 import { SITE_CONFIG } from "@/config/site";
-import { getLightingPeriodLabel, type LocalTimeSnapshot } from "@/domain/time/local-time";
+import { formatHourlyAtmosphereLabel, type LocalTimeSnapshot } from "@/domain/time/local-time";
 import type { LightingMode } from "@/engine/scene-types";
 
 interface TopHudProps {
@@ -39,7 +39,7 @@ export function TopHud({
   const btnActive = isDark
     ? "border-[#e0a848] bg-[#e0a848]/20 text-[#ffe1a0]"
     : "border-[#9f3822] bg-[#b4462c] text-[#fbf5ea]";
-  const periodLabel = getLightingPeriodLabel(timeState.lightingPeriod);
+  const hourlyLabel = formatHourlyAtmosphereLabel(timeState);
 
   return (
     <div className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-2 p-2.5 sm:p-4">
@@ -104,14 +104,14 @@ export function TopHud({
         <div className={`flex flex-wrap items-center gap-1 rounded-sm border p-1 ${surface}`}>
           <span
             data-testid="local-time-badge"
-            title={`Local time in ${timeState.timeZone} (${timeState.isoDate})`}
+            title={`Local hour in ${timeState.timeZone} (${timeState.isoDate}) - updates hourly`}
             className={`inline-flex min-h-[36px] sm:min-h-[28px] items-center rounded-sm border px-2 py-1 font-mono text-[11px] font-medium ${
               isDark
                 ? "border-[#3c4a66]/80 bg-[#141b2a]/75 text-[#e8dcc7]"
                 : "border-[#c4ab8a]/80 bg-[#f6ecd7]/90 text-[#3c2c20]"
             }`}
           >
-            {timeState.formattedTime} - {periodLabel}
+            {hourlyLabel}
           </span>
 
           <button

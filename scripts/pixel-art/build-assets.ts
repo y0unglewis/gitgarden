@@ -12,6 +12,7 @@ import { buildCharactersSheet } from "./characters-sprites";
 import { buildDetailsSheet } from "./details-sprites";
 import { buildNeighborhoodBuildingsSheet } from "./neighborhood-buildings-sheet";
 import { buildNeighborhoodPropsSheet } from "./neighborhood-props-sheet";
+import { buildPersonalLandmarksSheet } from "./personal-landmarks-sheet";
 
 const OUT_DIR = path.resolve(process.cwd(), "public/assets/alley-v1");
 
@@ -32,10 +33,11 @@ function main(): void {
     ["details", buildDetailsSheet],
     ["neighborhoodBuildings", buildNeighborhoodBuildingsSheet],
     ["neighborhoodProps", buildNeighborhoodPropsSheet],
+    ["personalLandmarks", buildPersonalLandmarksSheet],
   ];
 
   let totalBytes = 0;
-  console.log("Building GitHẻm Vietnamese Alley V1 pixel asset pack...\n");
+  console.log("Building GitHem Vietnamese Alley V1 pixel asset pack...\n");
 
   for (const [sheetId, build] of builders) {
     const meta = ASSET_SHEETS[sheetId];

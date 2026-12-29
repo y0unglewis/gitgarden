@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { SITE_CONFIG } from "@/config/site";
 import {
   DEFAULT_FIXTURE_ID,
   DEMO_FIXTURE_MAP,
   type DemoFixtureId,
 } from "@/domain/activity/fixtures";
 import { buildAlleyScene } from "@/engine/alley-engine";
-import type { LightingMode } from "@/engine/scene-types";
+import type { InteractiveSpot, LightingMode } from "@/engine/scene-types";
 import { SCENE_HEIGHT, SCENE_WIDTH } from "@/engine/tilemap";
 import {
   clampCamera,
@@ -19,6 +20,7 @@ import {
 import { AlleyViewport } from "./AlleyViewport";
 import { BottomHud } from "./BottomHud";
 import { InfoPanel } from "./InfoPanel";
+import { NoticeboardPanel } from "./NoticeboardPanel";
 import { TopHud } from "./TopHud";
 
 export function AlleyExperience() {
@@ -29,6 +31,11 @@ export function AlleyExperience() {
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [fixturesOpen, setFixturesOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [noticeboardOpen, setNoticeboardOpen] = useState(false);
+  const [showCreatorCredit, setShowCreatorCredit] = useState(true);
+  const [noticeboardMessage, setNoticeboardMessage] = useState<string>(
+    SITE_CONFIG.defaultNoticeboardMessage,
+  );
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [fullscreenNotice, setFullscreenNotice] = useState<string | null>(null);
 
@@ -38,13 +45,55 @@ export function AlleyExperience() {
     createDefaultCamera(1366, 768, SCENE_WIDTH, SCENE_HEIGHT),
   );
 
+  // Hydrate persisted user preferences safely after mount
+  useEffect(() => {
+    try {
+      const storedCredit = window.localStorage.getItem(SITE_CONFIG.storageKeys.showCreatorCredit);
+      if (storedCredit === "false") setShowCreatorCredit(false);
+      else if (storedCredit === "true") setShowCreatorCredit(true);
+
+      const storedNote = window.localStorage.getItem(SITE_CONFIG.storageKeys.noticeboardNote);
+      if (storedNote && storedNote.trim().length > 0) {
+        setNoticeboardMessage(storedNote.trim().slice(0, 180));
+      }
+    } catch {
+      // Ignore storage errors in restricted browsing contexts
+    }
+  }, []);
+
+  const handleToggleCreatorCredit = useCallback((next: boolean) => {
+    setShowCreatorCredit(next);
+    try {
+      window.localStorage.setItem(SITE_CONFIG.storageKeys.showCreatorCredit, next ? "true" : "false");
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const handleSaveNoticeboardMessage = useCallback((next: string) => {
+    setNoticeboardMessage(next);
+    try {
+      window.localStorage.setItem(SITE_CONFIG.storageKeys.noticeboardNote, next);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const handleResetNoticeboardMessage = useCallback(() => {
+    setNoticeboardMessage(SITE_CONFIG.defaultNoticeboardMessage);
+    try {
+      window.localStorage.removeItem(SITE_CONFIG.storageKeys.noticeboardNote);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
   const activity = DEMO_FIXTURE_MAP[fixtureId];
   const scene = useMemo(
     () => buildAlleyScene(activity, { lightingMode }),
     [activity, lightingMode],
   );
 
-  // Sync browser fullscreen state
   useEffect(() => {
     const onFsChange = () => {
       setIsFullscreen(Boolean(document.fullscreenElement));
@@ -53,14 +102,20 @@ export function AlleyExperience() {
     return () => document.removeEventListener("fullscreenchange", onFsChange);
   }, []);
 
-  // Keyboard shortcuts: F toggles Focus Mode, Esc restores UI or closes popovers
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement
+      ) {
+        return;
+      }
       if (e.key === "f" || e.key === "F") {
         setFocusMode((prev) => !prev);
       } else if (e.key === "Escape") {
-        if (focusMode) {
+        if (noticeboardOpen) {
+          setNoticeboardOpen(false);
+        } else if (focusMode) {
           setFocusMode(false);
         } else if (infoOpen) {
           setInfoOpen(false);
@@ -69,7 +124,7 @@ export function AlleyExperience() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [focusMode, infoOpen]);
+  }, [focusMode, infoOpen, noticeboardOpen]);
 
   const handleViewportResize = useCallback((width: number, height: number) => {
     setViewport({ width, height });
@@ -125,6 +180,13 @@ export function AlleyExperience() {
     setCamera(createDefaultCamera(viewport.width, viewport.height, SCENE_WIDTH, SCENE_HEIGHT));
   }, [viewport]);
 
+  const handleSelectInteractiveSpot = useCallback((spotId: InteractiveSpot["id"]) => {
+    if (spotId === "noticeboard") {
+      setInfoOpen(false);
+      setNoticeboardOpen(true);
+    }
+  }, []);
+
   return (
     <main
       ref={rootRef}
@@ -132,7 +194,6 @@ export function AlleyExperience() {
       data-focus-mode={focusMode ? "true" : "false"}
       className="relative h-[100dvh] w-screen overflow-hidden"
     >
-      {/* Full-Viewport Interactive 960x540 Pixel-Art Neighborhood */}
       <AlleyViewport
         scene={scene}
         fixtureId={fixtureId}
@@ -141,9 +202,9 @@ export function AlleyExperience() {
         viewportH={viewport.height}
         onViewportResize={handleViewportResize}
         onCameraChange={setCamera}
+        onSelectInteractiveSpot={handleSelectInteractiveSpot}
       />
 
-      {/* Focus Mode minimal restore control */}
       {focusMode ? (
         <button
           type="button"
@@ -162,19 +223,41 @@ export function AlleyExperience() {
             isFullscreen={isFullscreen}
             fullscreenNotice={fullscreenNotice}
             infoOpen={infoOpen}
+            noticeboardOpen={noticeboardOpen}
+            showCreatorCredit={showCreatorCredit}
             onSelectLighting={setLightingMode}
             onToggleFullscreen={handleToggleFullscreen}
             onEnterFocusMode={() => {
               setInfoOpen(false);
+              setNoticeboardOpen(false);
               setFocusMode(true);
             }}
-            onToggleInfo={() => setInfoOpen((prev) => !prev)}
+            onToggleInfo={() => {
+              setNoticeboardOpen(false);
+              setInfoOpen((prev) => !prev);
+            }}
+            onToggleNoticeboard={() => {
+              setInfoOpen(false);
+              setNoticeboardOpen((prev) => !prev);
+            }}
           />
 
           {infoOpen && (
             <InfoPanel
               lightingMode={lightingMode}
+              showCreatorCredit={showCreatorCredit}
+              onToggleCreatorCredit={handleToggleCreatorCredit}
               onClose={() => setInfoOpen(false)}
+            />
+          )}
+
+          {noticeboardOpen && (
+            <NoticeboardPanel
+              lightingMode={lightingMode}
+              message={noticeboardMessage}
+              onSaveMessage={handleSaveNoticeboardMessage}
+              onResetMessage={handleResetNoticeboardMessage}
+              onClose={() => setNoticeboardOpen(false)}
             />
           )}
 

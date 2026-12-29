@@ -19,16 +19,20 @@ describe("Alley scene engine", () => {
     expect(second).toEqual(first);
   });
 
-  it("preserves exact entity layout between Day and Night modes", () => {
+  it("preserves exact entity layout coordinates between Day and Night modes", () => {
     for (const fixture of Object.values(DEMO_FIXTURE_MAP)) {
       const day = buildAlleyScene(fixture, { lightingMode: "day" });
       const night = buildAlleyScene(fixture, { lightingMode: "night" });
 
       expect(night.seed).toBe(day.seed);
       expect(night.tiles).toEqual(day.tiles);
-      expect(night.entities).toEqual(day.entities);
       expect(night.counts).toEqual(day.counts);
       expect(night.wires).toEqual(day.wires);
+      expect(night.interactiveSpots).toEqual(day.interactiveSpots);
+      expect(night.waypoints).toEqual(day.waypoints);
+      expect(night.entities.map((e) => ({ id: e.id, x: e.x, y: e.y, sortY: e.sortY }))).toEqual(
+        day.entities.map((e) => ({ id: e.id, x: e.x, y: e.y, sortY: e.sortY })),
+      );
     }
   });
 
@@ -89,5 +93,47 @@ describe("Alley scene engine", () => {
       expect(check.issues, `Fixture ${fixture.id} overlap issues`).toEqual([]);
       expect(check.valid).toBe(true);
     }
+  });
+
+  it("places HCMUTE, Residence No. 17, Komorebi, Seal mascot, Noticeboard, and campus waypoints", () => {
+    const activeDay = buildAlleyScene(DEMO_FIXTURE_MAP["medium-activity"], { lightingMode: "day" });
+    const activeNight = buildAlleyScene(DEMO_FIXTURE_MAP["medium-activity"], { lightingMode: "night" });
+    const quietNight = buildAlleyScene(DEMO_FIXTURE_MAP["no-activity"], { lightingMode: "night" });
+
+    // Key landmarks present
+    for (const id of [
+      "bldg_komorebi",
+      "bldg_tap_hoa",
+      "bldg_residence_17",
+      "townhouse_cafe",
+      "bldg_sua_xe",
+      "side_alley_receding",
+      "bldg_hcmute_campus",
+      "seal_cafe_sign",
+      "seal_cafe_emblem",
+      "noticeboard_hem",
+      "komorebi_tree",
+      "hcmute_flag",
+      "bike_rack",
+    ]) {
+      expect(activeDay.entities.some((e) => e.spriteId === id), `Missing ${id}`).toBe(true);
+    }
+
+    // Residence No. 17 lit/unlit room states & identical Day/Night coordinates
+    expect(activeDay.room17Lit).toBe(false);
+    expect(activeNight.room17Lit).toBe(true);
+    expect(quietNight.room17Lit).toBe(false);
+    const dayRoom = activeDay.entities.find((e) => e.id === "arch_res17_room");
+    const nightRoom = activeNight.entities.find((e) => e.id === "arch_res17_room");
+    expect(dayRoom?.spriteId).toBe("res17_room_unlit");
+    expect(nightRoom?.spriteId).toBe("res17_room_lit");
+    expect(nightRoom?.x).toBe(dayRoom?.x);
+    expect(nightRoom?.y).toBe(dayRoom?.y);
+
+    // Interactive noticeboard & future HCMUTE waypoints present
+    expect(activeDay.interactiveSpots.some((s) => s.id === "noticeboard")).toBe(true);
+    expect(activeDay.waypoints.some((w) => w.kind === "campus_entry")).toBe(true);
+    expect(activeDay.waypoints.some((w) => w.kind === "campus_exit")).toBe(true);
+    expect(activeDay.waypoints.some((w) => w.kind === "bike_parking")).toBe(true);
   });
 });

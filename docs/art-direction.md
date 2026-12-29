@@ -1,56 +1,49 @@
-# GitHẻm — Art Direction Guide (Phase 1.1 Expanded World)
+# GitHem — Art Direction Guide (Phase 1.2)
 
-This guide defines the visual contract for the expanded **Vietnamese Alley V1 / Phase 1.1** neighborhood pixel-art pack so future assets and scenes remain cohesive.
+This document defines the visual contract for the **GitHem** `960 × 540` pixel-art neighborhood.
 
-## 1. Perspective & Spatial Depth
+## 1. Branding vs. Cultural Signage
 
-- **Perspective:** Three-quarter top-down view across a `960 × 540` logical world. Ground planes sit flat to the `32 × 32` grid while building facades expose angled terracotta/corrugated roofs, shaded side walls (notably `Tiệm Sửa Xe` and the butter-cream corner house framing `Hẻm 18`), recessed entrances, and layered balconies.
-- **Light Direction:** Primary daylight originates from the top-left; shadows fall gently toward bottom-right with contact shadows anchored under every prop, wheel, planter, and character.
-- **Vertical Composition (`960 × 540`):**
-  - `y = 0..212`: Multi-band sky, crisp pixel clouds (Day) / crescent moon & stars (Night), and two-plane distant Saigon skyline (`y = 158..206`).
-  - `y = 144..348`: Seven height-varied buildings (`144`–`222` roof tops) plus the receding `Hẻm 18` side alley (`x = 670..746`).
-  - `y = 348..412`: Building entrances, sidewalk shops, `Xe Bánh Mì`, `Cà Phê Hẻm` seating clusters, dog, cat, crates, tools, and potted plants.
-  - `y = 412..444`: Raised granite curb lip, curb face, and storm drain notches.
-  - `y = 444..508`: Two-lane weathered concrete street with manholes, drainage grates, puddles, curbside parked vehicles, and foreground pedestrians.
-  - `y = 508..540`: Opposite foreground curb with tropical planters framing the lower viewport edge.
+- **Official brand:** `GitHem` (no Vietnamese diacritics; identifier `githem`).
+- **Authentic street signage:** Preserves proper Vietnamese diacritics and Japanese kanji where culturally authentic: `CÀ PHÊ HẺM`, `CÀ PHÊ`, `TẠP HÓA`, `SỬA XE`, `BÁNH MÌ`, `HẺM 18`, `木漏れ日` (*Komorebi*), and `HCMUTE`.
+- The sidewalk café remains `CÀ PHÊ HẺM` (never renamed to `CÀ PHÊ GITHEM`).
 
-## 2. World Resolution, Tiles & Camera Scaling
+## 2. World Resolution, Perspective & Composition
 
-- **Logical World:** `960 × 540` pixels (`16:9` aspect ratio).
-- **Ground Tilemap:** `32 × 32` pixels (`30` columns × `6` rows = `180` tiles from `y = 348` to `y = 540`).
-- **Camera Scaling:** Nearest-neighbor rendering (`ctx.imageSmoothingEnabled = false` and CSS `image-rendering: pixelated`). Prefers exact integer zoom (`2×` on `1920 × 1080`, centered integer zoom on `2560 × 1080`) and uses aspect-ratio-preserving fractional scaling for fit/fill on laptops, tablets, and mobile.
-- **Pixel Density Rule:** Every asset draws at exact `1×` logical pixel density with zero vector blur or stretched sprites.
+- **Logical world:** `960 × 540` pixels (`16:9` aspect ratio), `32 × 32` ground tile grid (`30 × 6 = 180` tiles, `y = 348..540`).
+- **Perspective:** Three-quarter top-down view with top-left daylight, contact shadows, angled roofs, shaded side walls facing `Hẻm 18`, recessed doorways, and layered balconies.
+- **Horizontal composition (`x = 0..960`):**
+  - `0..118`: **Komorebi Bookshop (`木漏れ日`)** — cedar storefront, slate canopy, indigo *noren*, bookshelves, outdoor book crate, warm interior glow, leafy sidewalk tree + daytime golden dappled sunlight (`dayOnly`).
+  - `118..252`: **Tiệm Tạp Hóa (`TẠP HÓA`)** — dusty-blue grocery, hanging baskets, beverage crates, vintage teal payphone booth.
+  - `252..344`: **Residence No. 17** — peach-terracotta townhouse with enamel `17` plaque and recessed `54 × 42` upstairs study window (`res17_room_unlit` / `res17_room_lit`: mini code editor, keyboard, tablet, headphones, coffee cup, desk lamp, Japanese books, backpack, indoor plant, and warm framed portrait slot; no seal plush toy and no resident name label).
+  - `344..536`: **Cà Phê Hẻm (`CÀ PHÊ HẺM`)** — central coffee stall, rooftop tank/antenna, balcony laundry, wall clock, calendar, menu board, interactive neighborhood noticeboard (`x = 342`), cute white seal mascot holding *cà phê sữa đá* on secondary A-frame sign and exterior plaque.
+  - `536..654`: **Tiệm Sửa Xe (`SỬA XE`)** — sage-mint repair shop with shaded side wall, rolling shutter, tools, and mechanic.
+  - `654..722`: **Hẻm 18** — receding perspective side alley with distant sunlit window, laundry line, alley lamp, and sleeping tabby cat.
+  - `722..960`: **HCMUTE Campus Landmark** — turquoise glass central building, white structural columns and floor slabs, readable `HCMUTE` signage, entrance arch, security booth, flagpole, landscaped planters, stone student pathway, bike parking rack, and blue-and-white HCMUTE-inspired student sprites.
 
-## 3. Texture & Color Refinement
+## 3. Color Ramps & Asset Additions
 
-- **Controlled Weathering:** Replaced excessive 1px random speckling on plaster walls and concrete lanes with intentional `2×2` / `4×2` mottled texture clusters (`textureClusters()`), reducing visual noise while preserving aged Saigon patina.
-- **Hue-Shifted Ramps:** Warm sunlit highlights, cool slate/umber shadows, selective dark outlines (`#241914`, `#1d222b`, `#3d1414`, `#1c2b23`).
-- **Neighborhood Facade Diversity:** Warm ochre (`#dcb464`), dusty grocery blue (`#8fa9bf`), peach-terracotta (`#d49d78`), café cream-ochre (`#e3bc6e`), sage-mint repair shop (`#93b5a7`), butter-cream corner (`#e3d3b1`), soft sage-grey edge (`#a3afa2`), paired with terracotta clay roof tiles (`#b55237`) and galvanized zinc (`#9ea9b0`).
+- **HCMUTE:** Turquoise glass (`#9ce0df` → `#66c2c4` → `#3f9ea3` → `#2c7c85` → `#1f5a66`), white concrete (`#f4f7f9` → `#dde5eb` → `#bcc9d4` → `#8f9eab`), institutional navy (`#1c3d70` / `#2e5c9e`).
+- **Komorebi:** Cedar wood (`#9c6d49` → `#734b2e` → `#52331f` → `#331e12`), indigo *noren* (`#486a99` → `#2b456b` → `#1a2a42`), warm paper (`#f5e7c9`), slate tile roof (`#546170` / `#39434f`).
+- **Seal Mascot:** White coat (`#fbfdff` → `#e5ecf2` → `#bcc9d6`), dark snout/eyes (`#241b15`), blush (`#f0a5ab`), paired with *cà phê sữa đá*.
+- **Residence No. 17 Study Room:** Unlit cool twilight slate vs warm amber desk-lamp glow (`#ffdc85`), dark code editor screen with subtle syntax colors, and gold-framed portrait placeholder (`#f7dca0`/`#e0b663` blonde hair, `#20232b` attire, `#c99b7a` warm backdrop).
+- **Student Uniform Note:** Because HCMUTE does not mandate a single uniform shirt for regular daily lectures, student sprites take inspiration from the university's recognizable blue-and-white PE/event shirt palette.
 
-## 4. Day & Night Lighting Conventions
+## 4. Sprite Sheet Inventory (`public/assets/alley-v1/`)
 
-- **Day:** Soft sunlit morning sky bands (`#8cb4c9` → `#a8c7d7` → `#c9dad8` → `#f2e5c9`) and subtle atmospheric warmth keeping all materials crisp.
-- **Night (Refined Readability):** Lighter cool blue-charcoal multiply grade (`#6b7fa8`) plus subtle dusk wash (`rgba(22, 34, 58, 0.16)`) so characters, vehicles, brick patches, and shopfronts remain clearly readable without crushing dark areas. Emissive lit windows are painted after the nocturnal grade; warm café bulb, lanterns, grocery shopfront, bánh mì cart lamp, repair shop fluorescent bay, `Hẻm 18` sconce, and twin diagonal streetlamp cones use soft radial/linear `screen` blending.
-- **Geometry Invariance:** `lightingMode` never enters the PRNG seed; Day and Night share 100% identical world geometry and placements.
+1. `ground-tileset.png` (`256 × 96`) — 24 seamless `32 × 32` ground tiles.
+2. `architecture-sheet.png` (`512 × 288`) — Core café townhouse, signage, awnings, closed shutter, water tank, utility pole, emissive windows, two-plane skyline.
+3. `cafe-props-sheet.png` (`256 × 160`) — Counter, tables, stools, phin, drinks, thermos, fan, steam, supplies, streak decor.
+4. `vehicles-sheet.png` (`256 × 128`) — Step-through motorbikes, scooters, utility bicycles.
+5. `characters-sheet.png` (`256 × 96`) — Owner, seated customers, standing customer, pedestrians.
+6. `details-sheet.png` (`192 × 96`) — Sleeping cat, flowerpots, calendar, lantern, bulb, trash bin.
+7. `neighborhood-buildings-sheet.png` (`1024 × 480`) — Komorebi, `TẠP HÓA`, Residence No. 17 (+ lit/unlit study interiors & Komorebi night glow), `SỬA XE`, `Hẻm 18`, HCMUTE landmark (+ emissive glass bays).
+8. `neighborhood-props-sheet.png` (`256 × 160`) — `Xe bánh mì` (open/closed), crates, baskets, tools, wall fan, sleeping golden dog, `H18` sign, antenna, foreground planter, vendor, mechanic, alley garland.
+9. `personal-landmarks-sheet.png` (`320 × 192`) — Komorebi tree, daytime dappled sunlight, seal café sign & emblem, noticeboard, Vietnamese flagpole (2f), bike rack, public phone booth, wire bird (2f), balcony laundry (2f), wall clock, student backpack, café menu board, HCMUTE-inspired student sprites (2f each).
 
-## 5. Sprite Sheets (`public/assets/alley-v1/`)
+## 5. Lighting & UI Conventions
 
-- `ground-tileset.png` (`256 × 96`) — 24 seamless `32 × 32` ground tiles.
-- `architecture-sheet.png` (`512 × 288`) — Core café townhouse, signage, awnings, closed shutter, water tank, utility pole, emissive windows, two-plane skyline.
-- `cafe-props-sheet.png` (`256 × 160`) — Counter, tables, stools, stacked stools, phin, drinks, thermos, fan, steam, supplies, streak decor.
-- `vehicles-sheet.png` (`256 × 128`) — Step-through motorbikes, scooters, utility bicycles.
-- `characters-sheet.png` (`256 × 96`) — Owner, seated customers, standing customer, pedestrians.
-- `details-sheet.png` (`192 × 96`) — Sleeping cat, flowerpots, calendar, lantern, bulb, trash bin.
-- `neighborhood-buildings-sheet.png` (`1024 × 448`) — Residence 42, `TẠP HÓA`, peach infill, `SỬA XE`, receding `Hẻm 18`, corner house, edge townhouse.
-- `neighborhood-props-sheet.png` (`256 × 160`) — `Xe bánh mì` (open/closed), crates, baskets, tools, wall fan, sleeping golden dog, `H18` sign, antenna, foreground planter, vendor, mechanic, alley garland.
-
-All sheets use `snake_case` IDs, bottom-center anchors for grounded objects, zero commercial logos, and lossless PNG8/RGBA encoding validated via `validateAssetRegistry()`.
-
-## 6. Layer & Depth Sorting Order
-
-1. `background`: Sky bands, clouds/moon/stars, tiled two-plane `skyline_distant`.
-2. `ground`: `30 × 6` tilemap + ambient wall-base contact shadow.
-3. `architecture`: Buildings, receding `Hẻm 18`, tanks, antennas, signage, wall calendar, hanging baskets, wall fan, folded awning / closed shutter.
-4. `ySorted`: Depth-sorted props, carts, crates, tools, vehicles, dog, cat, foreground planters, characters, and FX (`sortY` → `layerOrder` → `subOrder` → `id`).
-5. `overhead`: Extended café awning, hanging bulb, lanterns, festive garlands, sagging utility wires.
-6. `lighting`: Day warmth or Night multiply grade + soft light pools + crisp emissive windows painted on top.
+- **Day:** Soft morning sky bands, clouds, golden dappled sunlight beneath the Komorebi tree (`dayOnly`).
+- **Night:** Cool blue-charcoal multiply grade (`#6b7fa8`) + subtle dusk tint (`rgba(22, 34, 58, 0.16)`), crescent moon/stars, emissive lit windows painted after multiply grade, warm Residence No. 17 desk glow (during active demo fixtures only), Komorebi warm interior glow, HCMUTE turquoise glass bays, and streetlamp cone.
+- **Day/Night Invariance:** `lightingMode` never enters the PRNG seed; object positions remain identical across modes.
+- **Creator Credit:** Compact vintage wood/paper plaque (`GitHem · Crafted by Lewis`) positioned cleanly under top-left branding; independently toggleable via **Show creator credit** (`localStorage`), automatically hidden in Focus Mode, never baked as a watermark inside the canvas.

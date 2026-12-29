@@ -2,12 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AssetLoader, type LoadedAssetAtlas } from "@/assets/loader";
-import type { AlleySceneModel } from "@/engine/scene-types";
+import type { AlleySceneModel, InteractiveSpot } from "@/engine/scene-types";
 import { SCENE_HEIGHT, SCENE_WIDTH } from "@/engine/tilemap";
 import { startAlleyAnimationLoop } from "@/renderer/animation-loop";
 import {
   canPanCamera,
   clampCamera,
+  hitTestInteractiveSpots,
   panCamera,
   stepZoomCamera,
   type CameraState,
@@ -22,6 +23,7 @@ interface AlleyViewportProps {
   viewportH: number;
   onViewportResize: (width: number, height: number) => void;
   onCameraChange: (next: CameraState) => void;
+  onSelectInteractiveSpot: (spotId: InteractiveSpot["id"]) => void;
 }
 
 export function AlleyViewport({
@@ -32,6 +34,7 @@ export function AlleyViewport({
   viewportH,
   onViewportResize,
   onCameraChange,
+  onSelectInteractiveSpot,
 }: AlleyViewportProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -40,16 +43,30 @@ export function AlleyViewport({
   const cameraRef = useRef<CameraState>(camera);
   const viewportRef = useRef({ width: viewportW, height: viewportH });
   const lightingRef = useRef(scene.lightingMode);
-  const dragRef = useRef<{ active: boolean; pointerId: number; lastX: number; lastY: number }>({
+  const hoveredSpotRef = useRef<InteractiveSpot | null>(null);
+
+  const dragRef = useRef<{
+    active: boolean;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastY: number;
+    moved: boolean;
+  }>({
     active: false,
     pointerId: -1,
+    startX: 0,
+    startY: 0,
     lastX: 0,
     lastY: 0,
+    moved: false,
   });
 
   const [atlas, setAtlas] = useState<LoadedAssetAtlas | null>(null);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [hoverSpotId, setHoverSpotId] = useState<string | null>(null);
 
   cameraRef.current = camera;
   viewportRef.current = { width: viewportW, height: viewportH };
@@ -80,10 +97,10 @@ export function AlleyViewport({
       height,
       dpr,
       lightingRef.current,
+      hoveredSpotRef.current,
     );
   };
 
-  // Detect prefers-reduced-motion live
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
     setReducedMotion(mq.matches);
@@ -92,7 +109,6 @@ export function AlleyViewport({
     return () => mq.removeEventListener("change", onChange);
   }, []);
 
-  // Observe container resize reliably
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -108,7 +124,6 @@ export function AlleyViewport({
     return () => ro.disconnect();
   }, [onViewportResize]);
 
-  // Load and cache all PNG sprite sheets once
   useEffect(() => {
     let active = true;
     const loader = loaderRef.current ?? new AssetLoader();
@@ -122,7 +137,6 @@ export function AlleyViewport({
     };
   }, []);
 
-  // Render scene into offscreen WorldRenderCache + lightweight discrete-frame animation loop
   useEffect(() => {
     if (!atlas) return;
     if (!cacheRef.current) {
@@ -142,33 +156,65 @@ export function AlleyViewport({
     return stop;
   }, [scene, atlas, reducedMotion]);
 
-  // Instant zero-cost re-blit on camera pan/zoom or viewport resize
   useEffect(() => {
     if (!atlas || !cacheRef.current) return;
     blitNow();
-  }, [camera, viewportW, viewportH, atlas]);
+  }, [camera, viewportW, viewportH, atlas, hoverSpotId]);
 
   const pannable = canPanCamera(camera, viewportW, viewportH, SCENE_WIDTH, SCENE_HEIGHT);
 
+  const getLocalCoords = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!pannable || e.button !== 0) return;
+    if (e.button !== 0) return;
     dragRef.current = {
       active: true,
       pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
       lastX: e.clientX,
       lastY: e.clientY,
+      moved: false,
     };
-    setIsDragging(true);
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!dragRef.current.active || dragRef.current.pointerId !== e.pointerId) return;
+    const local = getLocalCoords(e);
+
+    if (!dragRef.current.active || dragRef.current.pointerId !== e.pointerId) {
+      const hit = hitTestInteractiveSpots(
+        local.x,
+        local.y,
+        scene.interactiveSpots,
+        cameraRef.current,
+        viewportRef.current.width,
+        viewportRef.current.height,
+        SCENE_WIDTH,
+        SCENE_HEIGHT,
+      );
+      if (hit?.id !== hoveredSpotRef.current?.id) {
+        hoveredSpotRef.current = hit;
+        setHoverSpotId(hit?.id ?? null);
+      }
+      return;
+    }
+
+    const totalDist = Math.hypot(e.clientX - dragRef.current.startX, e.clientY - dragRef.current.startY);
+    if (totalDist >= 6) {
+      dragRef.current.moved = true;
+      setIsDragging(true);
+    }
+
     const dx = e.clientX - dragRef.current.lastX;
     const dy = e.clientY - dragRef.current.lastY;
     dragRef.current.lastX = e.clientX;
     dragRef.current.lastY = e.clientY;
-    if (dx === 0 && dy === 0) return;
+
+    if (!pannable || !dragRef.current.moved || (dx === 0 && dy === 0)) return;
 
     const next = panCamera(
       cameraRef.current,
@@ -184,10 +230,29 @@ export function AlleyViewport({
 
   const endDrag = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!dragRef.current.active || dragRef.current.pointerId !== e.pointerId) return;
+    const wasClick = !dragRef.current.moved;
     dragRef.current.active = false;
     setIsDragging(false);
+
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+
+    if (wasClick) {
+      const local = getLocalCoords(e);
+      const hit = hitTestInteractiveSpots(
+        local.x,
+        local.y,
+        scene.interactiveSpots,
+        cameraRef.current,
+        viewportRef.current.width,
+        viewportRef.current.height,
+        SCENE_WIDTH,
+        SCENE_HEIGHT,
+      );
+      if (hit) {
+        onSelectInteractiveSpot(hit.id);
+      }
     }
   };
 
@@ -202,10 +267,12 @@ export function AlleyViewport({
       SCENE_WIDTH,
       SCENE_HEIGHT,
     );
-    onCameraChange(clampCamera(next, viewportRef.current.width, viewportRef.current.height, SCENE_WIDTH, SCENE_HEIGHT));
+    onCameraChange(
+      clampCamera(next, viewportRef.current.width, viewportRef.current.height, SCENE_WIDTH, SCENE_HEIGHT),
+    );
   };
 
-  const ariaDescription = `Fullscreen pixel-art Vietnamese neighborhood at ${scene.lightingMode}: ${scene.moodCaption}. ${scene.counts.seatedCustomers} seated customers, ${scene.counts.standingCustomers} standing, ${scene.counts.vehicles} parked vehicles, ${scene.counts.pedestrians} pedestrians.`;
+  const ariaDescription = `Fullscreen pixel-art Vietnamese neighborhood at ${scene.lightingMode}: ${scene.moodCaption}. Includes Komorebi bookshop, grocery, Residence No. 17, Cà Phê Hẻm, repair shop, Hẻm 18, and HCMUTE campus entrance.`;
 
   return (
     <div
@@ -221,6 +288,7 @@ export function AlleyViewport({
         data-testid="alley-canvas"
         data-fixture={fixtureId}
         data-lighting={scene.lightingMode}
+        data-room17-lit={scene.room17Lit ? "true" : "false"}
         data-reduced-motion={reducedMotion ? "true" : "false"}
         data-ready={atlas ? "true" : "false"}
         data-zoom={camera.zoom.toFixed(2)}
@@ -232,9 +300,19 @@ export function AlleyViewport({
         onPointerMove={handlePointerMove}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
+        onPointerLeave={() => {
+          hoveredSpotRef.current = null;
+          setHoverSpotId(null);
+        }}
         onWheel={handleWheel}
         className={`pixel-canvas block h-full w-full ${
-          pannable ? (isDragging ? "cursor-grabbing" : "cursor-grab") : "cursor-default"
+          hoverSpotId
+            ? "cursor-pointer"
+            : pannable
+              ? isDragging
+                ? "cursor-grabbing"
+                : "cursor-grab"
+              : "cursor-default"
         }`}
       />
       {!atlas && (

@@ -23,6 +23,8 @@ export interface SceneEntity {
   animOffsetMs?: number;
   /** If true, sprite is only drawn during night lighting mode */
   nightOnly?: boolean;
+  /** If true, sprite is only drawn during day lighting mode (e.g. Komorebi dappled sunlight) */
+  dayOnly?: boolean;
 }
 
 export interface OverheadWire {
@@ -47,6 +49,22 @@ export interface LightSource {
   flickerPhase: number;
 }
 
+export interface InteractiveSpot {
+  id: "noticeboard";
+  label: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface SceneWaypoint {
+  id: string;
+  kind: "campus_entry" | "campus_exit" | "bike_parking" | "shop_entry" | "alley_mouth" | "street_edge";
+  x: number;
+  y: number;
+}
+
 export interface AlleySceneModel {
   width: number;
   height: number;
@@ -55,6 +73,7 @@ export interface AlleySceneModel {
   activityTier: ActivityTier;
   hasLongStreak: boolean;
   cafeOpen: boolean;
+  room17Lit: boolean;
   seed: number;
   moodCaption: string;
   moodVietnamese: string;
@@ -69,4 +88,6 @@ export interface AlleySceneModel {
   wires: OverheadWire[];
   entities: SceneEntity[];
   lights: LightSource[];
+  interactiveSpots: InteractiveSpot[];
+  waypoints: SceneWaypoint[];
 }

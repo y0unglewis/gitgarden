@@ -97,6 +97,50 @@ const DIACRITICS: Record<string, { base: string; marks: Array<[number, number]> 
   "Ị": { base: "I", marks: [[1, 6]] },
 };
 
+// Crisp 8x8 pixel kanji/kana bitmaps for Komorebi Bookshop ("木漏れ日")
+const KANJI_8X8: Record<string, string[]> = {
+  "木": [
+    "00010000",
+    "00010000",
+    "11111110",
+    "00111000",
+    "01010100",
+    "10010010",
+    "00010000",
+    "00010000",
+  ],
+  "漏": [
+    "10111110",
+    "00100010",
+    "10111110",
+    "00101010",
+    "00111110",
+    "10101010",
+    "10111110",
+    "00100010",
+  ],
+  "れ": [
+    "00100000",
+    "01110110",
+    "00101001",
+    "01110001",
+    "10100001",
+    "00100001",
+    "00100110",
+    "00000000",
+  ],
+  "日": [
+    "01111110",
+    "01000010",
+    "01000010",
+    "01111110",
+    "01000010",
+    "01000010",
+    "01111110",
+    "00000000",
+  ],
+};
+
 export class PixelBuffer {
   public readonly width: number;
   public readonly height: number;
@@ -364,6 +408,41 @@ export class PixelBuffer {
       }
 
       cursorX += gw + spacing;
+    }
+  }
+
+  public drawKanjiText(
+    text: string,
+    x: number,
+    y: number,
+    color: ColorInput,
+    shadowColor?: ColorInput,
+    spacing = 2,
+  ): void {
+    let cursorX = Math.floor(x);
+    const baseY = Math.floor(y);
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i] ?? "";
+      const glyph = KANJI_8X8[ch];
+      if (!glyph) {
+        cursorX += 6;
+        continue;
+      }
+      if (shadowColor) {
+        for (let gy = 0; gy < glyph.length; gy++) {
+          const row = glyph[gy] ?? "";
+          for (let gx = 0; gx < row.length; gx++) {
+            if (row[gx] === "1") this.set(cursorX + gx + 1, baseY + gy + 1, shadowColor);
+          }
+        }
+      }
+      for (let gy = 0; gy < glyph.length; gy++) {
+        const row = glyph[gy] ?? "";
+        for (let gx = 0; gx < row.length; gx++) {
+          if (row[gx] === "1") this.set(cursorX + gx, baseY + gy, color);
+        }
+      }
+      cursorX += 8 + spacing;
     }
   }
 

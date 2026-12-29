@@ -9,6 +9,7 @@ export const SheetIdSchema = z.enum([
   "details",
   "neighborhoodBuildings",
   "neighborhoodProps",
+  "personalLandmarks",
 ]);
 export type SheetId = z.infer<typeof SheetIdSchema>;
 

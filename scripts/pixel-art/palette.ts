@@ -231,4 +231,63 @@ export const PAL = {
   crateYellowShade: "#9e721b",
   crateGreenBase: "#4d8a55",
   crateGreenShade: "#315e38",
+
+  // Phase 1.2 — HCMUTE Landmark (turquoise glass + institutional white concrete + navy)
+  uteGlassHi: "#9ce0df",
+  uteGlassBright: "#66c2c4",
+  uteGlassBase: "#3f9ea3",
+  uteGlassMid: "#2c7c85",
+  uteGlassShade: "#1f5a66",
+  uteGlassDeep: "#163f4a",
+  uteWhiteHi: "#f4f7f9",
+  uteWhiteBase: "#dde5eb",
+  uteWhiteMid: "#bcc9d4",
+  uteWhiteShade: "#8f9eab",
+  uteNavy: "#1c3d70",
+  uteNavyHi: "#2e5c9e",
+  uteFlagRed: "#d12c2c",
+  uteFlagGold: "#f7d44c",
+
+  // Phase 1.2 — Komorebi Bookshop (木漏れ日) cedar wood + indigo noren
+  cedarHi: "#9c6d49",
+  cedarBase: "#734b2e",
+  cedarMid: "#52331f",
+  cedarDark: "#331e12",
+  norenHi: "#486a99",
+  norenBase: "#2b456b",
+  norenDark: "#1a2a42",
+  bookSlate: "#39434f",
+  bookSlateHi: "#546170",
+  paperWarm: "#f5e7c9",
+
+  // Phase 1.2 — Cute White Seal Café Mascot
+  sealHi: "#fbfdff",
+  sealBase: "#e5ecf2",
+  sealShade: "#bcc9d6",
+  sealDeep: "#8a99a8",
+  sealBlush: "#f0a5ab",
+
+  // Phase 1.2 — Residence No. 17 Study Room & Framed Portrait Placeholder
+  roomDarkBg: "#252936",
+  roomDarkWall: "#323847",
+  roomLitWall: "#6e5c4a",
+  roomLitFloor: "#4f3e2e",
+  deskLampGlow: "#ffdc85",
+  codeBg: "#181d29",
+  codeCyan: "#7ad7f0",
+  codeMint: "#8be0a4",
+  codeGold: "#f5cd79",
+  codeRose: "#e88ca5",
+  portraitHairHi: "#f7dca0",
+  portraitHair: "#e0b663",
+  portraitHairShade: "#b3873b",
+  portraitWarmBg: "#c99b7a",
+  portraitAttire: "#20232b",
+
+  // Phase 1.2 — Public Telephone Teal & Noticeboard Cork
+  phoneTealHi: "#56a6ab",
+  phoneTealBase: "#327a80",
+  phoneTealDark: "#1e4e52",
+  corkBase: "#b88c5c",
+  corkShade: "#8f6940",
 } as const;

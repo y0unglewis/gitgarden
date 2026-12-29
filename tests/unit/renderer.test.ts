@@ -55,6 +55,7 @@ describe("Canvas renderer safety & pixel invariants", () => {
         details: fakeImg,
         neighborhoodBuildings: fakeImg,
         neighborhoodProps: fakeImg,
+        personalLandmarks: fakeImg,
       },
       missing: new Set<never>(),
     };

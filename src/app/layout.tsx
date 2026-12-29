@@ -25,9 +25,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "GitHẻm — Every commit tells a story",
+  title: "GitHem — Every commit tells a story",
   description:
-    "An immersive pixel-art Vietnamese neighborhood that transforms developer contribution activity into a quiet, living alley.",
+    "An immersive pixel-art Vietnamese neighborhood inspired by everyday university life, coffee stalls, and quiet alleys.",
 };
 
 export const viewport: Viewport = {

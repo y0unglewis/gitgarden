@@ -1,5 +1,5 @@
 /**
- * Independent, pure camera system for the expanded 960x540 GitHẻm world.
+ * Independent, pure camera system for the expanded 960x540 GitHem world.
  * Zero DOM/React dependencies — deterministic and unit-testable.
  */
 export interface CameraState {
@@ -263,4 +263,73 @@ export function computeDrawRect(
   const x = Math.round(viewportW / 2 - camera.centerX * camera.zoom);
   const y = Math.round(viewportH / 2 - camera.centerY * camera.zoom);
   return { x, y, width, height };
+}
+
+export function screenToWorld(
+  screenX: number,
+  screenY: number,
+  camera: CameraState,
+  viewportW: number,
+  viewportH: number,
+  worldW: number,
+  worldH: number,
+): { x: number; y: number } {
+  const rect = computeDrawRect(camera, viewportW, viewportH, worldW, worldH);
+  return {
+    x: (screenX - rect.x) / camera.zoom,
+    y: (screenY - rect.y) / camera.zoom,
+  };
+}
+
+export function worldToScreen(
+  worldX: number,
+  worldY: number,
+  camera: CameraState,
+  viewportW: number,
+  viewportH: number,
+  worldW: number,
+  worldH: number,
+): { x: number; y: number } {
+  const rect = computeDrawRect(camera, viewportW, viewportH, worldW, worldH);
+  return {
+    x: rect.x + worldX * camera.zoom,
+    y: rect.y + worldY * camera.zoom,
+  };
+}
+
+export interface HitBox {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Hit-tests world-space interactive objects accurately across any camera zoom or pan state.
+ */
+export function hitTestInteractiveSpots<T extends HitBox>(
+  screenX: number,
+  screenY: number,
+  spots: readonly T[],
+  camera: CameraState,
+  viewportW: number,
+  viewportH: number,
+  worldW: number,
+  worldH: number,
+  paddingWorldPx = 4,
+): T | null {
+  const pt = screenToWorld(screenX, screenY, camera, viewportW, viewportH, worldW, worldH);
+  for (let i = spots.length - 1; i >= 0; i--) {
+    const spot = spots[i]!;
+    if (
+      pt.x >= spot.x - paddingWorldPx &&
+      pt.x <= spot.x + spot.width + paddingWorldPx &&
+      pt.y >= spot.y - paddingWorldPx &&
+      pt.y <= spot.y + spot.height + paddingWorldPx
+    ) {
+      return spot;
+    }
+  }
+  return null;
 }

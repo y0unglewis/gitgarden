@@ -163,9 +163,10 @@ function drawStaticBaseLayers(
   ctx.fillStyle = "rgba(28, 22, 30, 0.12)";
   ctx.fillRect(0, 351, SCENE_WIDTH, 4);
 
-  // Layer 3: Static architecture (non-animated, non-night-emissive)
+  // Layer 3: Static architecture (non-animated, non-night-emissive, respecting dayOnly)
   for (const entity of scene.entities) {
     if (entity.nightOnly || entity.renderPass !== "architecture") continue;
+    if (entity.dayOnly && scene.lightingMode !== "day") continue;
     const meta = getSpriteMeta(entity.spriteId as SpriteId);
     if (meta?.animation && entity.staticFrame === undefined) continue;
     drawSpriteEntity(ctx, entity, assets, 0, true, missingAssets, onMissingAsset);
@@ -199,6 +200,7 @@ export function renderAlleyScene(
       }
       continue;
     }
+    if (entity.dayOnly && scene.lightingMode !== "day") continue;
     if (entity.renderPass === "architecture") {
       const meta = getSpriteMeta(entity.spriteId as SpriteId);
       if (meta?.animation && entity.staticFrame === undefined) {
@@ -226,11 +228,17 @@ export function renderAlleyScene(
   // Layer 6: Atmospheric Day / Night lighting pass
   renderLightingPass(ctx, scene, elapsedMs, reducedMotion);
 
-  // Paint crisp emissive lit windows ON TOP of nocturnal multiply grade
+  // Paint crisp emissive lit windows & Residence 17 study room ON TOP of nocturnal multiply grade
   if (scene.lightingMode === "night") {
     for (const entity of nightEmissives) {
       drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets, options.onMissingAsset);
       drawnEntities++;
+    }
+    if (scene.room17Lit) {
+      const room = scene.entities.find((e) => e.id === "arch_res17_room");
+      if (room) {
+        drawSpriteEntity(ctx, room, assets, elapsedMs, reducedMotion, missingAssets, options.onMissingAsset);
+      }
     }
   }
 
@@ -266,7 +274,7 @@ export class WorldRenderCache {
     elapsedMs: number,
     reducedMotion: boolean,
   ): void {
-    const key = `${scene.seed}|${scene.lightingMode}|${scene.cafeOpen ? "1" : "0"}|${assets.missing.size}`;
+    const key = `${scene.seed}|${scene.lightingMode}|${scene.cafeOpen ? "1" : "0"}|${scene.room17Lit ? "1" : "0"}|${assets.missing.size}`;
     const missingAssets: string[] = [];
 
     if (key !== this.staticKey) {
@@ -287,6 +295,7 @@ export class WorldRenderCache {
         }
         continue;
       }
+      if (entity.dayOnly && scene.lightingMode !== "day") continue;
       if (entity.renderPass === "architecture") {
         const meta = getSpriteMeta(entity.spriteId as SpriteId);
         if (meta?.animation && entity.staticFrame === undefined) {
@@ -312,6 +321,13 @@ export class WorldRenderCache {
       for (const entity of nightEmissives) {
         drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets);
       }
+      // Keep Residence No. 17 lit study room crisp above nocturnal multiply grade
+      if (scene.room17Lit) {
+        const room = scene.entities.find((e) => e.id === "arch_res17_room");
+        if (room) {
+          drawSpriteEntity(ctx, room, assets, elapsedMs, reducedMotion, missingAssets);
+        }
+      }
     }
   }
 }
@@ -327,16 +343,15 @@ export function blitWorldToViewport(
   viewportH: number,
   dpr: number,
   lightingMode: "day" | "night",
+  hoveredSpot?: { x: number; y: number; width: number; height: number } | null,
 ): void {
   viewportCtx.save();
   viewportCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   viewportCtx.imageSmoothingEnabled = false;
 
-  // Harmonious ambient backdrop visible only on Fit/ultrawide framing margins
   viewportCtx.fillStyle = lightingMode === "night" ? "#161d2e" : "#8cb4c9";
   viewportCtx.fillRect(0, 0, viewportW, viewportH);
 
-  // Subtle matching lower ground band on portrait Fit mode
   const rect = computeDrawRect(camera, viewportW, viewportH, SCENE_WIDTH, SCENE_HEIGHT);
   if (rect.y + rect.height < viewportH) {
     viewportCtx.fillStyle = lightingMode === "night" ? "#212530" : "#705d4e";
@@ -354,5 +369,16 @@ export function blitWorldToViewport(
     rect.width,
     rect.height,
   );
+
+  // Crisp subtle pixel-style highlight ring when hovering interactive noticeboard
+  if (hoveredSpot) {
+    const sx = Math.round(rect.x + hoveredSpot.x * camera.zoom);
+    const sy = Math.round(rect.y + hoveredSpot.y * camera.zoom);
+    const sw = Math.round(hoveredSpot.width * camera.zoom);
+    const sh = Math.round(hoveredSpot.height * camera.zoom);
+    viewportCtx.strokeStyle = lightingMode === "night" ? "#ffd98a" : "#f7e8c8";
+    viewportCtx.lineWidth = 2;
+    viewportCtx.strokeRect(sx - 2, sy - 2, sw + 4, sh + 4);
+  }
   viewportCtx.restore();
 }

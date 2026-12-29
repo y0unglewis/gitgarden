@@ -62,8 +62,8 @@ export const ASSET_SHEETS: Record<SheetId, AssetSheetMeta> = {
     url: "/assets/alley-v1/neighborhood-buildings-sheet.png",
     fileName: "neighborhood-buildings-sheet.png",
     width: 1024,
-    height: 448,
-    description: "Six distinct 3/4 Vietnamese townhouses, grocery, repair shop, and receding Hẻm 18 side alley",
+    height: 480,
+    description: "Komorebi bookshop, grocery, Residence No. 17, repair shop, Hẻm 18, and HCMUTE landmark",
   },
   neighborhoodProps: {
     id: "neighborhoodProps",
@@ -72,6 +72,14 @@ export const ASSET_SHEETS: Record<SheetId, AssetSheetMeta> = {
     width: 256,
     height: 160,
     description: "Bánh mì cart, beverage crates, baskets, mechanic tools, dog, wall fan, antenna, vendor, mechanic",
+  },
+  personalLandmarks: {
+    id: "personalLandmarks",
+    url: "/assets/alley-v1/personal-landmarks-sheet.png",
+    fileName: "personal-landmarks-sheet.png",
+    width: 320,
+    height: 192,
+    description: "Komorebi tree & dappled sunlight, seal café mascot, noticeboard, HCMUTE flagpole, bike rack, students, details",
   },
 };
 
@@ -316,34 +324,106 @@ export const SPRITE_REGISTRY = {
     footprint: { w: 12, h: 7, offsetX: -6, offsetY: -6 },
   },
 
-  // Phase 1.1 Neighborhood Expansion Buildings
-  bldg_residence_left: {
-    id: "bldg_residence_left", sheet: "neighborhoodBuildings", x: 0, y: 0, w: 124, h: 200, anchorX: 0, anchorY: 200,
-    description: "Tall 3-story ochre residence with terracotta roof, balcony laundry, and bougainvillea",
+  // Phase 1.2 Personal Landmarks & Neighborhood Buildings
+  bldg_komorebi: {
+    id: "bldg_komorebi", sheet: "neighborhoodBuildings", x: 0, y: 22, w: 118, h: 178, anchorX: 0, anchorY: 178,
+    description: "Japanese-inspired secondhand bookshop (木漏れ日 / Komorebi) with indigo noren and bookcases",
   },
   bldg_tap_hoa: {
-    id: "bldg_tap_hoa", sheet: "neighborhoodBuildings", x: 136, y: 28, w: 148, h: 172, anchorX: 0, anchorY: 172,
+    id: "bldg_tap_hoa", sheet: "neighborhoodBuildings", x: 128, y: 28, w: 134, h: 172, anchorX: 0, anchorY: 172,
     description: "Dusty-blue 2-story neighborhood grocery (TẠP HÓA) with awning and stocked shelves",
   },
-  bldg_infill_banhmi: {
-    id: "bldg_infill_banhmi", sheet: "neighborhoodBuildings", x: 296, y: 12, w: 72, h: 188, anchorX: 0, anchorY: 188,
-    description: "Narrow peach-terracotta residential infill townhouse",
+  bldg_residence_17: {
+    id: "bldg_residence_17", sheet: "neighborhoodBuildings", x: 272, y: 8, w: 92, h: 192, anchorX: 0, anchorY: 192,
+    description: "Residence No. 17 peach-terracotta townhouse with panoramic upstairs study window",
+  },
+  res17_room_unlit: {
+    id: "res17_room_unlit", sheet: "neighborhoodBuildings", x: 272, y: 220, w: 54, h: 42, anchorX: 0, anchorY: 0,
+    description: "Residence No. 17 unlit study room interior",
+  },
+  res17_room_lit: {
+    id: "res17_room_lit", sheet: "neighborhoodBuildings", x: 334, y: 220, w: 54, h: 42, anchorX: 0, anchorY: 0,
+    description: "Residence No. 17 warmly lit study room interior",
+  },
+  komorebi_interior_lit: {
+    id: "komorebi_interior_lit", sheet: "neighborhoodBuildings", x: 400, y: 220, w: 94, h: 66, anchorX: 0, anchorY: 0,
+    description: "Warm interior night glow overlay for Komorebi Bookshop",
   },
   bldg_sua_xe: {
-    id: "bldg_sua_xe", sheet: "neighborhoodBuildings", x: 380, y: 38, w: 134, h: 162, anchorX: 0, anchorY: 162,
+    id: "bldg_sua_xe", sheet: "neighborhoodBuildings", x: 376, y: 38, w: 118, h: 162, anchorX: 0, anchorY: 162,
     description: "Sage-mint motorbike repair shop (SỬA XE) with shaded right side wall facing Hẻm 18",
   },
   side_alley_receding: {
-    id: "side_alley_receding", sheet: "neighborhoodBuildings", x: 528, y: 56, w: 76, h: 144, anchorX: 0, anchorY: 144,
+    id: "side_alley_receding", sheet: "neighborhoodBuildings", x: 504, y: 56, w: 68, h: 144, anchorX: 0, anchorY: 144,
     description: "Three-quarter perspective receding side alley (Hẻm 18)",
   },
-  bldg_corner_right: {
-    id: "bldg_corner_right", sheet: "neighborhoodBuildings", x: 620, y: 0, w: 124, h: 204, anchorX: 0, anchorY: 204,
-    description: "Tall 3-story butter-cream corner residence with shaded side wall and HẺM 18 sign",
+  bldg_hcmute_campus: {
+    id: "bldg_hcmute_campus", sheet: "neighborhoodBuildings", x: 584, y: 0, w: 238, h: 228, anchorX: 0, anchorY: 228,
+    description: "HCMUTE landmark with turquoise glass central building, white columns, entrance gate, security booth, trees, and parking",
   },
-  bldg_edge_right: {
-    id: "bldg_edge_right", sheet: "neighborhoodBuildings", x: 760, y: 26, w: 98, h: 174, anchorX: 0, anchorY: 174,
-    description: "Soft sage-grey edge townhouse with rolling metal shutter and drainpipe",
+  hcmute_lit_windows: {
+    id: "hcmute_lit_windows", sheet: "neighborhoodBuildings", x: 584, y: 240, w: 182, h: 108, anchorX: 0, anchorY: 0,
+    description: "Night-mode emissive lit glass bays for HCMUTE central building",
+  },
+
+  // Phase 1.2 Personal Landmarks & Cultural Props
+  komorebi_tree: {
+    id: "komorebi_tree", sheet: "personalLandmarks", x: 0, y: 0, w: 46, h: 68, anchorX: 23, anchorY: 64,
+    footprint: { w: 14, h: 6, offsetX: -7, offsetY: -5 },
+  },
+  komorebi_dapple: {
+    id: "komorebi_dapple", sheet: "personalLandmarks", x: 52, y: 0, w: 76, h: 28, anchorX: 0, anchorY: 0,
+  },
+  seal_cafe_sign: {
+    id: "seal_cafe_sign", sheet: "personalLandmarks", x: 136, y: 0, w: 24, h: 28, anchorX: 12, anchorY: 26,
+    footprint: { w: 18, h: 8, offsetX: -9, offsetY: -7 },
+  },
+  seal_cafe_emblem: {
+    id: "seal_cafe_emblem", sheet: "personalLandmarks", x: 168, y: 0, w: 18, h: 16, anchorX: 9, anchorY: 8,
+  },
+  noticeboard_hem: {
+    id: "noticeboard_hem", sheet: "personalLandmarks", x: 194, y: 0, w: 28, h: 30, anchorX: 14, anchorY: 28,
+    footprint: { w: 22, h: 8, offsetX: -11, offsetY: -7 },
+  },
+  hcmute_flag: {
+    id: "hcmute_flag", sheet: "personalLandmarks", x: 230, y: 0, w: 16, h: 48, anchorX: 3, anchorY: 46,
+    animation: { frames: 2, frameDurationMs: 650, frameStrideX: 16, frameStrideY: 0 },
+  },
+  bike_rack: {
+    id: "bike_rack", sheet: "personalLandmarks", x: 270, y: 0, w: 34, h: 16, anchorX: 17, anchorY: 14,
+    footprint: { w: 30, h: 7, offsetX: -15, offsetY: -6 },
+  },
+  public_phone_booth: {
+    id: "public_phone_booth", sheet: "personalLandmarks", x: 52, y: 34, w: 22, h: 36, anchorX: 11, anchorY: 34,
+    footprint: { w: 18, h: 8, offsetX: -9, offsetY: -7 },
+  },
+  wire_bird: {
+    id: "wire_bird", sheet: "personalLandmarks", x: 82, y: 36, w: 10, h: 10, anchorX: 5, anchorY: 8,
+    animation: { frames: 2, frameDurationMs: 1400, frameStrideX: 10, frameStrideY: 0 },
+  },
+  balcony_laundry: {
+    id: "balcony_laundry", sheet: "personalLandmarks", x: 110, y: 36, w: 46, h: 16, anchorX: 0, anchorY: 0,
+    animation: { frames: 2, frameDurationMs: 1600, frameStrideX: 0, frameStrideY: 16 },
+  },
+  wall_clock: {
+    id: "wall_clock", sheet: "personalLandmarks", x: 168, y: 24, w: 10, h: 10, anchorX: 5, anchorY: 5,
+  },
+  student_backpack: {
+    id: "student_backpack", sheet: "personalLandmarks", x: 168, y: 42, w: 12, h: 14, anchorX: 6, anchorY: 12,
+  },
+  cafe_menu_board: {
+    id: "cafe_menu_board", sheet: "personalLandmarks", x: 194, y: 38, w: 18, h: 22, anchorX: 9, anchorY: 20,
+    footprint: { w: 14, h: 6, offsetX: -7, offsetY: -5 },
+  },
+  char_student_a: {
+    id: "char_student_a", sheet: "personalLandmarks", x: 0, y: 88, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 2, frameDurationMs: 1000, frameStrideX: 18, frameStrideY: 0 },
+    footprint: { w: 12, h: 6, offsetX: -6, offsetY: -5 },
+  },
+  char_student_b: {
+    id: "char_student_b", sheet: "personalLandmarks", x: 44, y: 88, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 2, frameDurationMs: 1080, frameStrideX: 18, frameStrideY: 0 },
+    footprint: { w: 12, h: 6, offsetX: -6, offsetY: -5 },
   },
 
   // Phase 1.1 Neighborhood Expansion Props & Characters

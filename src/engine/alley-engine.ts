@@ -694,10 +694,12 @@ export function buildAlleyScene(
   const rng = createRng(seeds.dailyEnvSeed);
 
   const cafeOpen = tier !== "quiet";
-  // Residence No. 17 demo lighting rule: warmly lit at night during active demo scenarios
-  // (quiet/unavailable remain unlit; day shows unlit daytime room — no live coding claim!)
+  // Residence No. 17 demo lighting rule: warmly lit at dusk/night during active demo scenarios
+  // (quiet/unavailable remain unlit; dawn/day show unlit daytime room - no live coding claim!)
   const room17Lit =
-    lightingMode === "night" && tier !== "quiet" && tier !== "unavailable";
+    (lightingMode === "night" || lightingMode === "dusk") &&
+    tier !== "quiet" &&
+    tier !== "unavailable";
 
   const tiles = buildGroundTilemap(rng);
   const wires = buildOverheadWires();

@@ -1,4 +1,4 @@
-# GitHem - Hướng dẫn định hướng mỹ thuật (Phase 1.3.1)
+# GitHem - Hướng dẫn định hướng mỹ thuật (Phase 1.4)
 
 Tài liệu này mô tả quy ước hình ảnh, tài nguyên và bản quyền cho khu phố pixel art `960x540` của **GitHem**.
 
@@ -40,9 +40,14 @@ Tài liệu này mô tả quy ước hình ảnh, tài nguyên và bản quyền
 
 ## 4. Quy ước ánh sáng, mô phỏng và hiển thị
 
-- **Day / Night:** Giữ nguyên bố cục và trạng thái mô phỏng khi chuyển đổi chế độ ánh sáng (`lightingMode` không tham gia seed).
+- **Bốn giai đoạn ánh sáng địa phương (Phase 1.4):** Tự động tính từ giờ địa phương theo múi giờ người dùng chọn (giai đoạn nghệ thuật, không phải bình minh/hoàng hôn thiên văn):
+  - `Dawn` (`05:00-06:59`): bầu trời hổ phách - hồng dịu, tint ấm nhẹ (`#d9c2b2`), đèn phố/quán dịu `0.42`.
+  - `Day` (`07:00-16:59`): ánh sáng ban ngày tự nhiên ấm áp, có nắng loang dưới tán cây Komorebi.
+  - `Dusk` (`17:00-18:59`): bầu trời tím - san hô chuyển tối, tint `#a38fa3`, cửa sổ phát sáng `0.72` và đèn phố/quán `0.68`, phòng Residence No. 17 bật đèn khi kịch bản hoạt động.
+  - `Night` (`19:00-04:59`): bầu trời xanh chàm tĩnh lặng, tint `#6b7fa8` giữ độ rõ nét của tường/nhân vật/xe, đèn `1.0` và cửa sổ phát sáng toàn phần.
+- **Tính liên tục:** Giữ nguyên bố cục, seed ngày và trạng thái mô phỏng khi chuyển đổi giai đoạn ánh sáng (`lightingMode` và giờ trong ngày không tham gia seed).
 - **Camera:** Ở màn hình ngang (`aspect >= 1.3`), giữ vừa khung toàn bộ 7 địa điểm không bị cắt (đúng `2x` trên `1920x1080`). Ở máy tính bảng dọc và di động (`aspect < 1.3`), lấp kín chiều cao để không tạo khoảng trống dọc.
-- **Visual regression:** Chụp trực tiếp phần tử `<canvas>` (`maxDiffPixelRatio: 0.002`) để tránh khác biệt font hệ điều hành giữa Windows và Linux CI.
+- **Visual regression:** Chụp trực tiếp phần tử `<canvas>` (`maxDiffPixelRatio: 0.002`) với `?freezeClock=1&time=...&tz=UTC` để không phụ thuộc múi giờ hay thời gian chạy kiểm thử.
 
 ## 5. Tài sản có quyền sử dụng chưa rõ và cảnh báo lịch sử Git
 

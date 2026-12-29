@@ -1,9 +1,10 @@
 import type { SpriteId } from "@/assets/registry";
 import type { ActivityTier } from "@/domain/activity/classify";
+import type { LightingPeriod } from "@/domain/time/local-time";
 import type { SceneSeeds } from "./seed";
 import type { GroundTilePlacement } from "./tilemap";
 
-export type LightingMode = "day" | "night";
+export type LightingMode = LightingPeriod;
 export type RenderPass = "architecture" | "ySorted" | "overhead";
 
 export interface SceneEntity {

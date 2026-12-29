@@ -7,8 +7,20 @@ import {
   DEMO_FIXTURE_MAP,
   type DemoFixtureId,
 } from "@/domain/activity/fixtures";
+import {
+  FOCUS_PRESETS,
+  parsePreviewParams,
+  type FocusPresetId,
+} from "@/domain/preview-params";
+import {
+  computeMsUntilNextHourBoundary,
+  getLocalTimeSnapshot,
+  loadStoredTimeZone,
+  saveStoredTimeZone,
+  type LocalTimeSnapshot,
+} from "@/domain/time/local-time";
 import { buildAlleyScene } from "@/engine/alley-engine";
-import type { InteractiveSpot, LightingMode } from "@/engine/scene-types";
+import type { InteractiveSpot } from "@/engine/scene-types";
 import { SCENE_HEIGHT, SCENE_WIDTH } from "@/engine/tilemap";
 import {
   clampCamera,
@@ -23,16 +35,21 @@ import { InfoPanel } from "./InfoPanel";
 import { NoticeboardPanel } from "./NoticeboardPanel";
 import { TopHud } from "./TopHud";
 
-const FOCUS_PRESETS: Record<string, { centerX: number; centerY: number; zoom: number }> = {
-  hcmute: { centerX: 836, centerY: 265, zoom: 3 },
-  residence17: { centerX: 298, centerY: 206, zoom: 4 },
-  komorebi: { centerX: 72, centerY: 326, zoom: 3.5 },
-};
+/** Deterministic SSR-safe initial snapshot so static export never hits hydration mismatch */
+const SSR_DEFAULT_TIME: LocalTimeSnapshot = getLocalTimeSnapshot(
+  new Date("2026-05-10T12:00:00Z"),
+  "UTC",
+);
 
 export function AlleyExperience() {
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const pinnedTimeRef = useRef<Date | null>(null);
+  const timeZonePrefRef = useRef<string | null>(null);
+  const hydratedRef = useRef(false);
+
   const [fixtureId, setFixtureId] = useState<DemoFixtureId>(DEFAULT_FIXTURE_ID);
-  const [lightingMode, setLightingMode] = useState<LightingMode>("day");
+  const [preferredTimeZone, setPreferredTimeZone] = useState<string | null>(null);
+  const [timeState, setTimeState] = useState<LocalTimeSnapshot>(SSR_DEFAULT_TIME);
   const [focusMode, setFocusMode] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [fixturesOpen, setFixturesOpen] = useState(false);
@@ -48,30 +65,30 @@ export function AlleyExperience() {
 
   const [viewport, setViewport] = useState({ width: 1366, height: 768 });
   const hasInitializedCamera = useRef(false);
-  const pendingFocusRef = useRef<string | null>(null);
+  const pendingFocusRef = useRef<FocusPresetId | null>(null);
   const [camera, setCamera] = useState<CameraState>(() =>
     createDefaultCamera(1366, 768, SCENE_WIDTH, SCENE_HEIGHT),
   );
 
-  // Hydrate persisted user preferences & safe read-only preview query params after mount
+  const lightingMode = timeState.lightingPeriod;
+  timeZonePrefRef.current = preferredTimeZone;
+
+  // Hydrate persisted user preferences, timezone, and safely validated preview query params after mount
   useEffect(() => {
     try {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get("freezeClock") === "1") {
+      const preview = parsePreviewParams(window.location.search);
+      if (preview.freezeClock) {
         setFreezeClock(true);
       }
-      const qpFixture = params.get("fixture") as DemoFixtureId | null;
-      if (qpFixture && qpFixture in DEMO_FIXTURE_MAP) {
-        setFixtureId(qpFixture);
+      if (preview.fixtureId) {
+        setFixtureId(preview.fixtureId);
       }
-      const qpLighting = params.get("lighting");
-      if (qpLighting === "day" || qpLighting === "night") {
-        setLightingMode(qpLighting);
+      if (preview.pinnedTime) {
+        pinnedTimeRef.current = preview.pinnedTime;
       }
-      const qpFocus = params.get("focus");
-      if (qpFocus && qpFocus in FOCUS_PRESETS) {
-        pendingFocusRef.current = qpFocus;
-        const preset = FOCUS_PRESETS[qpFocus]!;
+      if (preview.focusPreset) {
+        pendingFocusRef.current = preview.focusPreset;
+        const preset = FOCUS_PRESETS[preview.focusPreset];
         setCamera(
           clampCamera(
             { ...preset, isFitMode: false },
@@ -83,6 +100,14 @@ export function AlleyExperience() {
         );
       }
 
+      const storedTz = loadStoredTimeZone(SITE_CONFIG.storageKeys.timezone);
+      const initialTz = preview.timeZoneOverride ?? storedTz;
+      timeZonePrefRef.current = initialTz;
+      setPreferredTimeZone(initialTz);
+
+      const now = preview.pinnedTime ?? new Date();
+      setTimeState(getLocalTimeSnapshot(now, initialTz));
+
       const storedCredit = window.localStorage.getItem(SITE_CONFIG.storageKeys.showCreatorCredit);
       if (storedCredit === "false") setShowCreatorCredit(false);
       else if (storedCredit === "true") setShowCreatorCredit(true);
@@ -92,10 +117,82 @@ export function AlleyExperience() {
         setNoticeboardMessage(storedNote.trim().slice(0, 180));
       }
     } catch {
-      // Ignore storage errors in restricted browsing contexts
+      setTimeState(getLocalTimeSnapshot(new Date(), null));
+    } finally {
+      hydratedRef.current = true;
     }
     // Run strictly once on mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Schedule automatic lighting updates strictly at the next local-hour boundary (no polling).
+  // Also recalculate when returning to a visible tab or refocusing the window.
+  useEffect(() => {
+    let timerId: number | null = null;
+    let disposed = false;
+
+    const clearTimer = () => {
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+        timerId = null;
+      }
+    };
+
+    const refreshAndSchedule = () => {
+      if (disposed) return;
+      clearTimer();
+
+      const activeTz = timeZonePrefRef.current;
+      const now = pinnedTimeRef.current ?? new Date();
+      const next = getLocalTimeSnapshot(now, activeTz);
+      setTimeState((prev) =>
+        prev.isoDate === next.isoDate &&
+        prev.formattedTime === next.formattedTime &&
+        prev.timeZone === next.timeZone &&
+        prev.lightingPeriod === next.lightingPeriod &&
+        prev.source === next.source
+          ? prev
+          : next,
+      );
+
+      if (pinnedTimeRef.current !== null) {
+        return;
+      }
+      const delayMs = computeMsUntilNextHourBoundary(now, activeTz);
+      timerId = window.setTimeout(refreshAndSchedule, delayMs);
+    };
+
+    // Only arm timer once initial mount hydration has read URL params and stored timezone
+    const bootstrapId = window.setTimeout(refreshAndSchedule, 0);
+
+    const onVisibility = () => {
+      if (!document.hidden) {
+        refreshAndSchedule();
+      }
+    };
+    const onFocus = () => {
+      refreshAndSchedule();
+    };
+
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onFocus);
+
+    return () => {
+      disposed = true;
+      window.clearTimeout(bootstrapId);
+      clearTimer();
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [preferredTimeZone]);
+
+  const handleSelectTimeZone = useCallback((nextTz: string | null) => {
+    const cleaned = nextTz && nextTz !== "device" ? nextTz : null;
+    timeZonePrefRef.current = cleaned;
+    setPreferredTimeZone(cleaned);
+    saveStoredTimeZone(SITE_CONFIG.storageKeys.timezone, cleaned);
+    const now = pinnedTimeRef.current ?? new Date();
+    setTimeState(getLocalTimeSnapshot(now, cleaned));
   }, []);
 
   // Restrict debug globals to non-production builds only
@@ -158,9 +255,14 @@ export function AlleyExperience() {
   }, []);
 
   const activity = DEMO_FIXTURE_MAP[fixtureId];
+  // Derive daily scene seed strictly from the selected timezone's local calendar date (never hour)
   const scene = useMemo(
-    () => buildAlleyScene(activity, { lightingMode }),
-    [activity, lightingMode],
+    () =>
+      buildAlleyScene(activity, {
+        lightingMode,
+        calendarDate: timeState.isoDate,
+      }),
+    [activity, lightingMode, timeState.isoDate],
   );
 
   useEffect(() => {
@@ -194,7 +296,8 @@ export function AlleyExperience() {
 
       if (
         e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
       ) {
         return;
       }
@@ -212,9 +315,9 @@ export function AlleyExperience() {
       if (!hasInitializedCamera.current) {
         hasInitializedCamera.current = true;
         const focusKey = pendingFocusRef.current;
-        if (focusKey && focusKey in FOCUS_PRESETS) {
+        if (focusKey && Object.prototype.hasOwnProperty.call(FOCUS_PRESETS, focusKey)) {
           return clampCamera(
-            { ...FOCUS_PRESETS[focusKey]!, isFitMode: false },
+            { ...FOCUS_PRESETS[focusKey], isFitMode: false },
             width,
             height,
             SCENE_WIDTH,
@@ -277,11 +380,16 @@ export function AlleyExperience() {
     }
   }, []);
 
+  const isDark = lightingMode === "night" || lightingMode === "dusk";
+
   return (
     <main
       ref={rootRef}
       data-testid="alley-experience"
       data-focus-mode={focusMode ? "true" : "false"}
+      data-timezone={timeState.timeZone}
+      data-local-date={timeState.isoDate}
+      data-lighting={lightingMode}
       className="relative h-[100dvh] w-screen overflow-hidden"
     >
       <AlleyViewport
@@ -302,7 +410,7 @@ export function AlleyExperience() {
           data-testid="exit-focus-btn"
           onClick={() => setFocusMode(false)}
           className={`fixed right-3 top-3 z-30 rounded-sm border px-3 py-1.5 text-xs font-medium opacity-80 hover:opacity-100 transition-opacity ${
-            lightingMode === "night" ? "hud-night" : "hud-day"
+            isDark ? "hud-night" : "hud-day"
           }`}
         >
           Exit Focus
@@ -311,12 +419,12 @@ export function AlleyExperience() {
         <>
           <TopHud
             lightingMode={lightingMode}
+            timeState={timeState}
             isFullscreen={isFullscreen}
             fullscreenNotice={fullscreenNotice}
             infoOpen={infoOpen}
             noticeboardOpen={noticeboardOpen}
             showCreatorCredit={showCreatorCredit}
-            onSelectLighting={setLightingMode}
             onToggleFullscreen={handleToggleFullscreen}
             onEnterFocusMode={() => {
               setInfoOpen(false);
@@ -336,7 +444,10 @@ export function AlleyExperience() {
           {infoOpen && (
             <InfoPanel
               lightingMode={lightingMode}
+              timeState={timeState}
+              preferredTimeZone={preferredTimeZone}
               showCreatorCredit={showCreatorCredit}
+              onSelectTimeZone={handleSelectTimeZone}
               onToggleCreatorCredit={handleToggleCreatorCredit}
               onClose={() => setInfoOpen(false)}
             />

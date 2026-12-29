@@ -12,7 +12,7 @@ function hexToRgb(hex: string): [number, number, number] {
 
 /**
  * Renders the pixel-banded background sky for the expanded 960x540 Saigon neighborhood.
- * Soft warm morning daylight vs calm readable blue-charcoal dusk sky with crisp pixel stars.
+ * Artistic local-time atmospheres: dawn (05-06), day (07-16), dusk (17-18), night (19-04).
  */
 export function renderSky(
   ctx: CanvasRenderingContext2D,
@@ -45,37 +45,107 @@ export function renderSky(
       ctx.fillStyle = "#dde7e8";
       ctx.fillRect(cx + 2, cy + 8, cw - 4, 2);
     }
-  } else {
-    // Calm indigo-charcoal evening sky (keeps rooftops & silhouettes clearly legible!)
-    ctx.fillStyle = "#1a243b";
-    ctx.fillRect(0, 0, SCENE_WIDTH, 54);
-    ctx.fillStyle = "#222f4b";
-    ctx.fillRect(0, 54, SCENE_WIDTH, 58);
-    ctx.fillStyle = "#2c3d5e";
-    ctx.fillRect(0, 112, SCENE_WIDTH, 68);
-    ctx.fillStyle = "#36496e";
-    ctx.fillRect(0, 180, SCENE_WIDTH, 178);
+    return;
+  }
 
-    // Subtle warm crescent moon peeking above the low café roofline
-    ctx.fillStyle = "#f7ebcb";
-    ctx.fillRect(466, 46, 16, 16);
-    ctx.fillRect(462, 50, 24, 8);
-    ctx.fillRect(470, 42, 8, 24);
-    ctx.fillStyle = "#1a243b";
-    ctx.fillRect(474, 42, 14, 18);
-    ctx.fillRect(470, 46, 14, 10);
+  if (lightingMode === "dawn") {
+    // Soft rose-amber morning horizon blending into cool pale sky blue
+    ctx.fillStyle = "#5f7ea0";
+    ctx.fillRect(0, 0, SCENE_WIDTH, 48);
+    ctx.fillStyle = "#879cb4";
+    ctx.fillRect(0, 48, SCENE_WIDTH, 50);
+    ctx.fillStyle = "#cfa8a6";
+    ctx.fillRect(0, 98, SCENE_WIDTH, 56);
+    ctx.fillStyle = "#ecc29e";
+    ctx.fillRect(0, 154, SCENE_WIDTH, 58);
+    ctx.fillStyle = "#f8dfbc";
+    ctx.fillRect(0, 212, SCENE_WIDTH, 148);
 
-    // Crisp deterministic starfield
-    const stars: Array<[number, number]> = [
-      [88, 28], [174, 52], [238, 24], [326, 70], [412, 34],
-      [548, 26], [612, 66], [692, 42], [776, 22], [858, 56],
-      [918, 32], [142, 92], [386, 108], [642, 96], [818, 84],
+    const clouds: Array<[number, number, number]> = [
+      [156, 46, 74],
+      [392, 64, 108],
+      [564, 42, 66],
+      [786, 56, 82],
     ];
-    for (let i = 0; i < stars.length; i++) {
-      const [sx, sy] = stars[i]!;
-      ctx.fillStyle = i % 3 === 0 ? "#fff4cf" : "#d8e3f5";
-      ctx.fillRect(sx, sy, i % 5 === 0 ? 2 : 1, i % 5 === 0 ? 2 : 1);
+    for (const [cx, cy, cw] of clouds) {
+      ctx.fillStyle = "#fce7d2";
+      ctx.fillRect(cx, cy, cw, 10);
+      ctx.fillRect(cx + 12, cy - 8, cw - 24, 8);
+      ctx.fillRect(cx + 22, cy - 13, Math.max(12, cw - 52), 5);
+      ctx.fillStyle = "#d9a9a7";
+      ctx.fillRect(cx + 2, cy + 8, cw - 4, 2);
     }
+    return;
+  }
+
+  if (lightingMode === "dusk") {
+    // Muted violet-indigo zenith warming to amber-coral sunset glow
+    ctx.fillStyle = "#2b3556";
+    ctx.fillRect(0, 0, SCENE_WIDTH, 50);
+    ctx.fillStyle = "#4c486b";
+    ctx.fillRect(0, 50, SCENE_WIDTH, 52);
+    ctx.fillStyle = "#8f616a";
+    ctx.fillRect(0, 102, SCENE_WIDTH, 58);
+    ctx.fillStyle = "#c98562";
+    ctx.fillRect(0, 160, SCENE_WIDTH, 54);
+    ctx.fillStyle = "#e6b07c";
+    ctx.fillRect(0, 214, SCENE_WIDTH, 146);
+
+    const clouds: Array<[number, number, number]> = [
+      [164, 52, 74],
+      [404, 70, 108],
+      [576, 44, 66],
+      [796, 60, 82],
+    ];
+    for (const [cx, cy, cw] of clouds) {
+      ctx.fillStyle = "#f2b889";
+      ctx.fillRect(cx, cy, cw, 10);
+      ctx.fillRect(cx + 12, cy - 8, cw - 24, 8);
+      ctx.fillRect(cx + 22, cy - 13, Math.max(12, cw - 52), 5);
+      ctx.fillStyle = "#9c616c";
+      ctx.fillRect(cx + 2, cy + 8, cw - 4, 2);
+    }
+
+    // First evening stars near the upper zenith
+    const earlyStars: Array<[number, number]> = [
+      [96, 26], [268, 30], [548, 24], [768, 22], [912, 34],
+    ];
+    for (const [sx, sy] of earlyStars) {
+      ctx.fillStyle = "#f6e7c8";
+      ctx.fillRect(sx, sy, 1, 1);
+    }
+    return;
+  }
+
+  // Night: calm indigo-charcoal evening sky (keeps rooftops & silhouettes clearly legible)
+  ctx.fillStyle = "#1a243b";
+  ctx.fillRect(0, 0, SCENE_WIDTH, 54);
+  ctx.fillStyle = "#222f4b";
+  ctx.fillRect(0, 54, SCENE_WIDTH, 58);
+  ctx.fillStyle = "#2c3d5e";
+  ctx.fillRect(0, 112, SCENE_WIDTH, 68);
+  ctx.fillStyle = "#36496e";
+  ctx.fillRect(0, 180, SCENE_WIDTH, 178);
+
+  // Subtle warm crescent moon peeking above the low café roofline
+  ctx.fillStyle = "#f7ebcb";
+  ctx.fillRect(466, 46, 16, 16);
+  ctx.fillRect(462, 50, 24, 8);
+  ctx.fillRect(470, 42, 8, 24);
+  ctx.fillStyle = "#1a243b";
+  ctx.fillRect(474, 42, 14, 18);
+  ctx.fillRect(470, 46, 14, 10);
+
+  // Crisp deterministic starfield
+  const stars: Array<[number, number]> = [
+    [88, 28], [174, 52], [238, 24], [326, 70], [412, 34],
+    [548, 26], [612, 66], [692, 42], [776, 22], [858, 56],
+    [918, 32], [142, 92], [386, 108], [642, 96], [818, 84],
+  ];
+  for (let i = 0; i < stars.length; i++) {
+    const [sx, sy] = stars[i]!;
+    ctx.fillStyle = i % 3 === 0 ? "#fff4cf" : "#d8e3f5";
+    ctx.fillRect(sx, sy, i % 5 === 0 ? 2 : 1, i % 5 === 0 ? 2 : 1);
   }
 }
 
@@ -121,10 +191,8 @@ function drawSoftRadialLight(
 }
 
 /**
- * Applies Day or Night atmospheric lighting over the 960x540 neighborhood.
- * Phase 1.1 Night refinement: lighter cool blue-charcoal multiply grade (`#6b7fa8`)
- * and subtle dusk tint (`0.16`) so characters, vehicles, bricks, and shops stay clearly
- * readable while preserving a calm Saigon nighttime mood.
+ * Applies Dawn, Day, Dusk, or Night atmospheric lighting over the 960x540 neighborhood.
+ * Preserves sharp pixel readability across every period while shifting sky warmth and lamp glow.
  */
 export function renderLightingPass(
   ctx: CanvasRenderingContext2D,
@@ -141,7 +209,53 @@ export function renderLightingPass(
     return;
   }
 
-  // Calm nocturnal color grade — preserves plaster, vehicle, and character readability
+  const shimmerStep = reducedMotion
+    ? 0
+    : Math.sin(elapsedMs / 950) > 0.45
+      ? 0.05
+      : 0;
+
+  if (scene.lightingMode === "dawn") {
+    ctx.save();
+    ctx.globalCompositeOperation = "multiply";
+    ctx.fillStyle = "#d9c2b2";
+    ctx.fillRect(0, 0, SCENE_WIDTH, SCENE_HEIGHT);
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalCompositeOperation = "source-over";
+    ctx.fillStyle = "rgba(244, 188, 138, 0.08)";
+    ctx.fillRect(0, 0, SCENE_WIDTH, SCENE_HEIGHT);
+
+    ctx.globalCompositeOperation = "screen";
+    for (const light of scene.lights) {
+      drawLightSource(ctx, light, shimmerStep, 0.42);
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (scene.lightingMode === "dusk") {
+    ctx.save();
+    ctx.globalCompositeOperation = "multiply";
+    ctx.fillStyle = "#a38fa3";
+    ctx.fillRect(0, 0, SCENE_WIDTH, SCENE_HEIGHT);
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalCompositeOperation = "source-over";
+    ctx.fillStyle = "rgba(196, 114, 86, 0.10)";
+    ctx.fillRect(0, 0, SCENE_WIDTH, SCENE_HEIGHT);
+
+    ctx.globalCompositeOperation = "screen";
+    for (const light of scene.lights) {
+      drawLightSource(ctx, light, shimmerStep, 0.68);
+    }
+    ctx.restore();
+    return;
+  }
+
+  // Night: calm nocturnal color grade - preserves plaster, vehicle, and character readability
   ctx.save();
   ctx.globalCompositeOperation = "multiply";
   ctx.fillStyle = "#6b7fa8";
@@ -153,15 +267,9 @@ export function renderLightingPass(
   ctx.fillStyle = "rgba(22, 34, 58, 0.16)";
   ctx.fillRect(0, 0, SCENE_WIDTH, SCENE_HEIGHT);
 
-  const shimmerStep = reducedMotion
-    ? 0
-    : Math.sin(elapsedMs / 950) > 0.45
-      ? 0.05
-      : 0;
-
   ctx.globalCompositeOperation = "screen";
   for (const light of scene.lights) {
-    drawLightSource(ctx, light, shimmerStep);
+    drawLightSource(ctx, light, shimmerStep, 1.0);
   }
   ctx.restore();
 }
@@ -170,12 +278,13 @@ function drawLightSource(
   ctx: CanvasRenderingContext2D,
   light: LightSource,
   shimmer: number,
+  intensityScale: number,
 ): void {
   const pulse =
     light.kind === "bulb" || light.kind === "lantern" || light.kind === "cart"
       ? shimmer * (Math.cos(light.flickerPhase) >= 0 ? 1 : -0.6)
       : 0;
-  const effAlpha = Math.max(0.12, Math.min(1, light.intensity + pulse));
+  const effAlpha = Math.max(0.08, Math.min(1, (light.intensity + pulse) * intensityScale));
 
   if (light.kind === "streetlamp") {
     const [r, g, b] = hexToRgb(light.color);

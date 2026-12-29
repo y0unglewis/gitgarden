@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AssetLoader, type LoadedAssetAtlas } from "@/assets/loader";
 import type { AlleySceneModel, InteractiveSpot } from "@/engine/scene-types";
-import { createInitialSimulation } from "@/engine/simulation/simulation-engine";
+import { createInitialSimulation, projectSimulationEntities } from "@/engine/simulation/simulation-engine";
 import type { SimulationState } from "@/engine/simulation/types";
 import { SCENE_HEIGHT, SCENE_WIDTH } from "@/engine/tilemap";
 import { startLivingSimulationLoop } from "@/renderer/animation-loop";
@@ -194,7 +194,8 @@ export function AlleyViewport({
     };
   }, []);
 
-  // Preserve live SimulationState when lighting changes (only reseed when scene.seed changes!)
+  // Preserve live SimulationState and running RAF loop across lighting-period changes.
+  // Only reseed/restart when the daily/activity seed, atlas, or motion settings actually change.
   useEffect(() => {
     if (!atlas) return;
     if (!cacheRef.current) {
@@ -202,15 +203,15 @@ export function AlleyViewport({
     }
     const cache = cacheRef.current;
 
-    if (!simRef.current || simRef.current.seed !== scene.seed) {
+    if (!simRef.current || simRef.current.seed !== sceneRef.current.seed) {
       simRef.current = {
-        seed: scene.seed,
-        state: createInitialSimulation(scene),
+        seed: sceneRef.current.seed,
+        state: createInitialSimulation(sceneRef.current),
       };
     }
 
     const stop = startLivingSimulationLoop({
-      scene,
+      scene: sceneRef.current,
       getScene: () => sceneRef.current,
       initialSim: simRef.current.state,
       reducedMotion,
@@ -230,7 +231,22 @@ export function AlleyViewport({
     });
 
     return stop;
-  }, [scene.seed, scene.lightingMode, scene, atlas, reducedMotion, freezeClock, blitNow]);
+  }, [scene.seed, atlas, reducedMotion, freezeClock, blitNow]);
+
+  // Repaint immediately when automatic lighting period or Room 17 lighting changes
+  // without restarting the simulation loop or touching entity positions.
+  useEffect(() => {
+    if (!atlas || !cacheRef.current || !simRef.current) return;
+    const sim = simRef.current.state;
+    cacheRef.current.renderFrame(
+      sceneRef.current,
+      atlas,
+      sim.elapsedMs,
+      reducedMotion,
+      projectSimulationEntities(sim),
+    );
+    blitNow();
+  }, [scene.lightingMode, scene.room17Lit, atlas, reducedMotion, blitNow]);
 
   useEffect(() => {
     if (!atlas || !cacheRef.current) return;
@@ -406,12 +422,19 @@ export function AlleyViewport({
 
   const ariaDescription = `Fullscreen pixel-art Vietnamese neighborhood at ${scene.lightingMode}: ${scene.moodCaption}. Includes Komorebi bookshop, grocery, Residence No. 17, Cà Phê Hẻm, repair shop, Hẻm 18, and HCMUTE campus entrance.`;
 
+  const containerBg =
+    scene.lightingMode === "night"
+      ? "bg-[#161d2e]"
+      : scene.lightingMode === "dusk"
+        ? "bg-[#2b3556]"
+        : scene.lightingMode === "dawn"
+          ? "bg-[#5f7ea0]"
+          : "bg-[#8cb4c9]";
+
   return (
     <div
       ref={containerRef}
-      className={`fixed inset-0 h-[100dvh] w-screen overflow-hidden ${
-        scene.lightingMode === "night" ? "bg-[#161d2e]" : "bg-[#8cb4c9]"
-      }`}
+      className={`fixed inset-0 h-[100dvh] w-screen overflow-hidden ${containerBg}`}
     >
       <canvas
         ref={canvasRef}

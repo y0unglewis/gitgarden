@@ -65,7 +65,7 @@ export function NoticeboardPanel({
     };
   }, []);
 
-  const isNight = lightingMode === "night";
+  const isNight = lightingMode === "night" || lightingMode === "dusk";
   const surface = isNight ? "hud-night" : "hud-day";
   const muted = isNight ? "text-[#b6afa2]" : "text-[#5b4a3d]";
   const linkTone = isNight

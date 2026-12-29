@@ -23,5 +23,6 @@ export const SITE_CONFIG = {
   storageKeys: {
     showCreatorCredit: "githem:show-creator-credit",
     noticeboardNote: "githem:noticeboard-note",
+    timezone: "githem:timezone",
   },
 } as const;

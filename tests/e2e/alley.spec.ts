@@ -43,6 +43,7 @@ async function readCanvasStats(page: Page) {
       centerX: Number(canvas.getAttribute("data-center-x")),
       centerY: Number(canvas.getAttribute("data-center-y")),
       room17Lit: canvas.getAttribute("data-room17-lit"),
+      lighting: canvas.getAttribute("data-lighting"),
       simElapsed: Number(canvas.getAttribute("data-sim-elapsed") ?? "0"),
     };
   });
@@ -108,19 +109,22 @@ async function getNoticeboardScreenCenter(page: Page) {
   });
 }
 
-test.describe("GitHem Phase 1.3.1 - Stabilization & Alpha Readiness", () => {
-  test("renders official GitHem branding, creator credit, HCMUTE disclaimer, and zero production debug globals", async ({ page }) => {
+test.describe("GitHem Phase 1.4 - Local Time, Atmosphere & Final Regression Hardening", () => {
+  test("renders official GitHem branding, removes manual lighting controls, shows local-time badge, and hides debug globals", async ({ page }) => {
     const consoleErrors: string[] = [];
     page.on("console", (msg) => {
       if (msg.type() === "error") consoleErrors.push(msg.text());
     });
 
-    await page.goto("/");
+    await page.goto("/?time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
 
     await expect(page).toHaveTitle(/GitHem/i);
     await expect(page.getByRole("heading", { name: "GitHem" })).toBeVisible();
     await expect(page.getByTestId("demo-data-badge")).toContainText("Demo Data");
+    await expect(page.getByTestId("lighting-btn-day")).toHaveCount(0);
+    await expect(page.getByTestId("lighting-btn-night")).toHaveCount(0);
+    await expect(page.getByTestId("local-time-badge")).toContainText("12:00 - Day");
 
     const hasDebugGlobal = await page.evaluate(
       () => typeof (window as unknown as { __GITHEM_DEBUG__?: unknown }).__GITHEM_DEBUG__ !== "undefined",
@@ -143,15 +147,97 @@ test.describe("GitHem Phase 1.3.1 - Stabilization & Alpha Readiness", () => {
     expect(consoleErrors).toEqual([]);
   });
 
+  test("applies automatic Dawn, Day, Dusk, and Night lighting from local time and timezone", async ({ page }) => {
+    const cases: Array<{ time: string; tz: string; expectedLighting: string; expectedBadge: string; expectedRoom17: string }> = [
+      { time: "2026-05-10T05:30:00Z", tz: "UTC", expectedLighting: "dawn", expectedBadge: "05:30 - Dawn", expectedRoom17: "false" },
+      { time: "2026-05-10T12:00:00Z", tz: "UTC", expectedLighting: "day", expectedBadge: "12:00 - Day", expectedRoom17: "false" },
+      { time: "2026-05-10T17:30:00Z", tz: "UTC", expectedLighting: "dusk", expectedBadge: "17:30 - Dusk", expectedRoom17: "true" },
+      { time: "2026-05-10T21:00:00Z", tz: "UTC", expectedLighting: "night", expectedBadge: "21:00 - Night", expectedRoom17: "true" },
+    ];
+
+    for (const c of cases) {
+      await page.goto(`/?freezeClock=1&fixture=high-activity&time=${encodeURIComponent(c.time)}&tz=${encodeURIComponent(c.tz)}`);
+      await waitForCanvasReady(page);
+      await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-lighting", c.expectedLighting);
+      await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-room17-lit", c.expectedRoom17);
+      await expect(page.getByTestId("local-time-badge")).toContainText(c.expectedBadge);
+    }
+  });
+
+  test("persists custom timezone selection, resets to device timezone, and survives corrupted storage", async ({ page }) => {
+    await page.goto("/?freezeClock=1&time=2026-05-10T12:00:00Z");
+    await page.evaluate(() => {
+      window.localStorage.setItem("githem:timezone", "__proto__");
+    });
+    await page.reload();
+    await waitForCanvasReady(page);
+    // Corrupted stored value falls back cleanly without throwing
+    await expect(page.getByTestId("alley-experience")).toHaveAttribute("data-timezone", /.+/);
+
+    await page.getByTestId("info-panel-btn").click();
+    await page.getByTestId("timezone-select").selectOption("Asia/Tokyo");
+    await expect(page.getByTestId("local-time-badge")).toContainText("21:00 - Night");
+    await expect(page.getByTestId("timezone-current-display")).toContainText("2026-05-10 21:00 (Night)");
+
+    // Reload without ?tz= override: persisted Asia/Tokyo remains active
+    await page.reload();
+    await waitForCanvasReady(page);
+    await expect(page.getByTestId("alley-experience")).toHaveAttribute("data-timezone", "Asia/Tokyo");
+    await expect(page.getByTestId("local-time-badge")).toContainText("21:00 - Night");
+
+    await page.getByTestId("info-panel-btn").click();
+    await page.getByTestId("timezone-reset-btn").click();
+    const storedAfterReset = await page.evaluate(() => window.localStorage.getItem("githem:timezone"));
+    expect(storedAfterReset).toBeNull();
+  });
+
+  test("ignores invalid preview query params and prototype keys safely", async ({ page }) => {
+    const consoleErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+
+    await page.goto("/?fixture=__proto__&focus=constructor&tz=toString&time=invalid");
+    await waitForCanvasReady(page);
+    await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-fixture", "medium-activity");
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test("serves mutable sprite sheets without immutable Cache-Control header", async ({ request }) => {
+    const res = await request.get("/assets/alley-v1/animals-sheet.png");
+    expect(res.ok()).toBe(true);
+    const cacheControl = res.headers()["cache-control"] ?? "";
+    expect(cacheControl).not.toContain("immutable");
+    expect(cacheControl).toContain("must-revalidate");
+  });
+
+  test("switches cleanly across all six demo activity scenarios", async ({ page }) => {
+    await page.goto("/?freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
+    await waitForCanvasReady(page);
+    await page.getByTestId("toggle-fixtures-btn").click();
+
+    const fixtureIds = [
+      "no-activity",
+      "low-activity",
+      "medium-activity",
+      "high-activity",
+      "long-streak",
+      "unavailable",
+    ];
+    for (const id of fixtureIds) {
+      await page.getByTestId(`fixture-btn-${id}`).click();
+      await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-fixture", id);
+    }
+  });
+
   test("live animation moves actual rendered canvas pixels over time (kills M1)", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.goto("/?fixture=high-activity&lighting=day");
+    await page.goto("/?fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
 
     const t0 = await sampleWorldBandHash(page, 370, 515);
     const elapsed0 = (await readCanvasStats(page)).simElapsed;
 
-    // Wait for real requestAnimationFrame progression (~700ms) without arbitrary timeout sleeps
     await page.evaluate(
       () =>
         new Promise<void>((resolve) => {
@@ -174,14 +260,12 @@ test.describe("GitHem Phase 1.3.1 - Stabilization & Alpha Readiness", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 1366, height: 768 });
 
-    // Compare regions with IDENTICAL static architecture/furniture between quiet & high-activity
-    // (HCMUTE gate students + Komorebi bench reader) so static tables cannot mask missing NPCs!
-    await page.goto("/?freezeClock=1&fixture=no-activity&lighting=day");
+    await page.goto("/?freezeClock=1&fixture=no-activity&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
     const quietBench = await sampleWorldBandHash(page, 354, 386, 62, 82);
     const quietGate = await sampleWorldBandHash(page, 354, 398, 804, 856);
 
-    await page.goto("/?freezeClock=1&fixture=high-activity&lighting=day");
+    await page.goto("/?freezeClock=1&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
     const busyBench = await sampleWorldBandHash(page, 354, 386, 62, 82);
     const busyGate = await sampleWorldBandHash(page, 354, 398, 804, 856);
@@ -190,10 +274,11 @@ test.describe("GitHem Phase 1.3.1 - Stabilization & Alpha Readiness", () => {
     expect(countDifferentSamples(quietGate, busyGate)).toBeGreaterThan(15);
   });
 
-  test("preserves live simulation elapsed time across Day/Night switching", async ({ page }) => {
+  test("preserves live simulation elapsed time and camera across automatic Day-to-Night timezone switch", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.goto("/?fixture=high-activity&lighting=day");
+    await page.goto("/?fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
+    await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-lighting", "day");
 
     await page.evaluate(
       () =>
@@ -207,15 +292,19 @@ test.describe("GitHem Phase 1.3.1 - Stabilization & Alpha Readiness", () => {
         }),
     );
 
-    const beforeNight = (await readCanvasStats(page)).simElapsed;
-    expect(beforeNight).toBeGreaterThan(200);
+    const beforeNight = await readCanvasStats(page);
+    expect(beforeNight.simElapsed).toBeGreaterThan(200);
 
-    await page.getByTestId("lighting-btn-night").click();
+    // Switching UTC (12:00 Day) -> Asia/Tokyo (21:00 Night) stays on calendar date 2026-05-10
+    await page.getByTestId("info-panel-btn").click();
+    await page.getByTestId("timezone-select").selectOption("Asia/Tokyo");
     await expect(page.getByTestId("alley-canvas")).toHaveAttribute("data-lighting", "night");
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 
-    const afterNight = (await readCanvasStats(page)).simElapsed;
-    expect(afterNight).toBeGreaterThanOrEqual(beforeNight);
+    const afterNight = await readCanvasStats(page);
+    expect(afterNight.simElapsed).toBeGreaterThanOrEqual(beforeNight.simElapsed);
+    expect(afterNight.zoom).toBeCloseTo(beforeNight.zoom, 2);
+    expect(afterNight.centerX).toBeCloseTo(beforeNight.centerX, 1);
   });
 
   test("reports explicit asset error state on failed PNG request and recovers via Retry", async ({ page }) => {
@@ -228,7 +317,7 @@ test.describe("GitHem Phase 1.3.1 - Stabilization & Alpha Readiness", () => {
       }
     });
 
-    await page.goto("/?freezeClock=1");
+    await page.goto("/?freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
     const canvas = page.getByTestId("alley-canvas");
     await expect(canvas).toHaveAttribute("data-asset-state", "error", { timeout: 10_000 });
     await expect(canvas).toHaveAttribute("data-ready", "false");
@@ -249,7 +338,7 @@ test.describe("GitHem Phase 1.3.1 - Stabilization & Alpha Readiness", () => {
       }
     });
 
-    await page.goto("/?freezeClock=1");
+    await page.goto("/?freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
     const before = (await readCanvasStats(page)).zoom;
     await page.mouse.move(640, 400);
@@ -261,7 +350,7 @@ test.describe("GitHem Phase 1.3.1 - Stabilization & Alpha Readiness", () => {
   });
 
   test("persists Show creator credit preference and hides credit in Focus Mode", async ({ page }) => {
-    await page.goto("/?freezeClock=1");
+    await page.goto("/?freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
 
     await page.getByTestId("info-panel-btn").click();
@@ -284,23 +373,20 @@ test.describe("GitHem Phase 1.3.1 - Stabilization & Alpha Readiness", () => {
   });
 
   test("opens Noticeboard with focus trap, persists edited note, closes Scenarios & textarea on Escape", async ({ page }) => {
-    await page.goto("/?freezeClock=1");
+    await page.goto("/?freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
 
-    // Scenarios closes on Escape
     await page.getByTestId("toggle-fixtures-btn").click();
     await expect(page.getByTestId("fixtures-panel")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("fixtures-panel")).toBeHidden();
 
-    // Open Noticeboard by clicking canvas at default zoom
     const pt1 = await getNoticeboardScreenCenter(page);
     await page.mouse.click(pt1.x, pt1.y);
     const panel = page.getByTestId("noticeboard-panel");
     await expect(panel).toBeVisible();
     await expect(page.getByTestId("noticeboard-github-link")).toHaveAttribute("href", "https://github.com/y0unglewis");
 
-    // Focus moved inside modal and stays trapped on Tab
     await expect(page.getByTestId("noticeboard-close-btn")).toBeFocused();
     await page.keyboard.press("Tab");
     const focusInside = await page.evaluate(() =>
@@ -308,7 +394,6 @@ test.describe("GitHem Phase 1.3.1 - Stabilization & Alpha Readiness", () => {
     );
     expect(focusInside).toBe(true);
 
-    // Edit & persist message across reload
     await page.getByTestId("noticeboard-note-input").fill("Meet by Cà Phê Hẻm at 5pm!");
     await page.getByTestId("noticeboard-save-btn").click();
     await page.getByTestId("noticeboard-close-btn").click();
@@ -323,14 +408,13 @@ test.describe("GitHem Phase 1.3.1 - Stabilization & Alpha Readiness", () => {
     await expect(panel).toBeVisible();
     await expect(page.getByTestId("noticeboard-note-input")).toHaveValue("Meet by Cà Phê Hẻm at 5pm!");
 
-    // Escape closes even when textarea has focus
     await page.getByTestId("noticeboard-note-input").focus();
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
   });
 
   test("canceling a pointer gesture on the noticeboard does NOT open the dialog", async ({ page }) => {
-    await page.goto("/?freezeClock=1");
+    await page.goto("/?freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
 
     const pt = await getNoticeboardScreenCenter(page);
@@ -343,8 +427,8 @@ test.describe("GitHem Phase 1.3.1 - Stabilization & Alpha Readiness", () => {
     await expect(page.getByTestId("noticeboard-panel")).toBeHidden();
   });
 
-  test("camera zoom, drag-to-pan, fit, reset, and preservation across state switches", async ({ page }) => {
-    await page.goto("/?freezeClock=1");
+  test("camera zoom, drag-to-pan, fit, reset, and preservation across fixture and timezone switches", async ({ page }) => {
+    await page.goto("/?freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
 
     const before = await readCanvasStats(page);
@@ -363,7 +447,9 @@ test.describe("GitHem Phase 1.3.1 - Stabilization & Alpha Readiness", () => {
     const panned = await readCanvasStats(page);
     expect(panned.centerX).toBeGreaterThan(zoomed.centerX);
 
-    await page.getByTestId("lighting-btn-night").click();
+    await page.getByTestId("info-panel-btn").click();
+    await page.getByTestId("timezone-select").selectOption("Asia/Tokyo");
+    await page.getByTestId("info-close-btn").click();
     await page.getByTestId("toggle-fixtures-btn").click();
     await page.getByTestId("fixture-btn-high-activity").click();
     const preserved = await readCanvasStats(page);
@@ -381,7 +467,7 @@ test.describe("GitHem Phase 1.3.1 - Stabilization & Alpha Readiness", () => {
       Object.defineProperty(document, "fullscreenEnabled", { value: false, configurable: true });
     });
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto("/");
+    await page.goto("/?time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
 
     await page.getByTestId("fullscreen-btn").click();
@@ -416,7 +502,7 @@ test.describe("GitHem Phase 1.3.1 - Stabilization & Alpha Readiness", () => {
 
     for (const [width, height] of viewports) {
       await page.setViewportSize({ width, height });
-      await page.goto("/?freezeClock=1");
+      await page.goto("/?freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
       await waitForCanvasReady(page);
 
       const overflow = await page.evaluate(() => ({
@@ -430,7 +516,7 @@ test.describe("GitHem Phase 1.3.1 - Stabilization & Alpha Readiness", () => {
     }
 
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.goto("/?freezeClock=1");
+    await page.goto("/?freezeClock=1&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
     await page.getByTestId("noticeboard-btn").click();
     const box = await page.getByTestId("noticeboard-panel").boundingBox();
@@ -441,7 +527,7 @@ test.describe("GitHem Phase 1.3.1 - Stabilization & Alpha Readiness", () => {
     expect(box!.y + box!.height).toBeLessThanOrEqual(812);
   });
 
-  test("visual regression (canvas-only): quiet day, busy day, busy night, HCMUTE, Residence 17, and Komorebi details", async ({ page }) => {
+  test("visual regression (canvas-only, time-pinned): dawn, quiet day, busy day, dusk, busy night, HCMUTE, Residence 17, and Komorebi details", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 1366, height: 768 });
     const canvas = page.getByTestId("alley-canvas");
@@ -451,28 +537,36 @@ test.describe("GitHem Phase 1.3.1 - Stabilization & Alpha Readiness", () => {
       return Buffer.from(dataUrl.replace(/^data:image\/png;base64,/, ""), "base64");
     };
 
-    await page.goto("/?freezeClock=1&fixture=no-activity&lighting=day");
+    await page.goto("/?freezeClock=1&fixture=high-activity&time=2026-05-10T05:30:00Z&tz=UTC");
     await waitForCanvasReady(page);
-    expect(await captureCanvasPng()).toMatchSnapshot("phase131-quiet-day.png");
+    expect(await captureCanvasPng()).toMatchSnapshot("phase14-dawn.png");
 
-    await page.goto("/?freezeClock=1&fixture=high-activity&lighting=day");
+    await page.goto("/?freezeClock=1&fixture=no-activity&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
-    expect(await captureCanvasPng()).toMatchSnapshot("phase131-busy-day.png");
+    expect(await captureCanvasPng()).toMatchSnapshot("phase14-day-quiet.png");
 
-    await page.goto("/?freezeClock=1&fixture=high-activity&lighting=night");
+    await page.goto("/?freezeClock=1&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
-    expect(await captureCanvasPng()).toMatchSnapshot("phase131-busy-night.png");
+    expect(await captureCanvasPng()).toMatchSnapshot("phase14-day-busy.png");
 
-    await page.goto("/?freezeClock=1&fixture=high-activity&lighting=day&focus=hcmute");
+    await page.goto("/?freezeClock=1&fixture=high-activity&time=2026-05-10T17:30:00Z&tz=UTC");
     await waitForCanvasReady(page);
-    expect(await captureCanvasPng()).toMatchSnapshot("phase131-detail-hcmute.png");
+    expect(await captureCanvasPng()).toMatchSnapshot("phase14-dusk.png");
 
-    await page.goto("/?freezeClock=1&fixture=high-activity&lighting=night&focus=residence17");
+    await page.goto("/?freezeClock=1&fixture=high-activity&time=2026-05-10T21:00:00Z&tz=UTC");
     await waitForCanvasReady(page);
-    expect(await captureCanvasPng()).toMatchSnapshot("phase131-detail-residence17.png");
+    expect(await captureCanvasPng()).toMatchSnapshot("phase14-night-busy.png");
 
-    await page.goto("/?freezeClock=1&fixture=high-activity&lighting=day&focus=komorebi");
+    await page.goto("/?freezeClock=1&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC&focus=hcmute");
     await waitForCanvasReady(page);
-    expect(await captureCanvasPng()).toMatchSnapshot("phase131-detail-komorebi.png");
+    expect(await captureCanvasPng()).toMatchSnapshot("phase14-detail-hcmute.png");
+
+    await page.goto("/?freezeClock=1&fixture=high-activity&time=2026-05-10T21:00:00Z&tz=UTC&focus=residence17");
+    await waitForCanvasReady(page);
+    expect(await captureCanvasPng()).toMatchSnapshot("phase14-detail-residence17.png");
+
+    await page.goto("/?freezeClock=1&fixture=high-activity&time=2026-05-10T12:00:00Z&tz=UTC&focus=komorebi");
+    await waitForCanvasReady(page);
+    expect(await captureCanvasPng()).toMatchSnapshot("phase14-detail-komorebi.png");
   });
 });

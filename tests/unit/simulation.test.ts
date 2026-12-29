@@ -7,8 +7,10 @@ import {
   OUTER_SIDEWALK_Y,
   ROAD_LANES,
   SIDEWALK_MAX_Y,
+  TRAFFIC_SPRITE_IDS,
   UPPER_SIDEWALK_Y,
   computeSidewalkPath,
+  validateTrafficLaneClearance,
 } from "@/engine/simulation/paths";
 import {
   SIMULATION_CAPS,
@@ -116,6 +118,106 @@ describe("Living simulation occupancy, sidewalk paths, traffic spacing & continu
     expect(hasLaneClearance(traffic, "east", 260, 140)).toBe(false);
     expect(hasLaneClearance(traffic, "east", 400, 140)).toBe(true);
     expect(hasLaneClearance(traffic, "west", 200, 140)).toBe(true);
+  });
+
+  it("keeps rendered top and bottom bounds of every traffic sprite clear of the sidewalk", () => {
+    const result = validateTrafficLaneClearance(ROAD_LANES, TRAFFIC_SPRITE_IDS, SIDEWALK_MAX_Y, 540);
+    expect(result.valid, JSON.stringify(result.issues)).toBe(true);
+    expect(result.issues).toHaveLength(0);
+
+    // Deliberately move a lane close enough that the rendered sprite head encroaches onto the sidewalk
+    const encroachingHead = validateTrafficLaneClearance(
+      { west: { y: 448 }, east: ROAD_LANES.east },
+      TRAFFIC_SPRITE_IDS,
+      SIDEWALK_MAX_Y,
+      540,
+    );
+    expect(encroachingHead.valid).toBe(false);
+    expect(encroachingHead.issues.length).toBeGreaterThanOrEqual(TRAFFIC_SPRITE_IDS.length);
+
+    // Deliberately move a lane directly onto the sidewalk anchor
+    const onSidewalk = validateTrafficLaneClearance(
+      { west: { y: 420 }, east: ROAD_LANES.east },
+      TRAFFIC_SPRITE_IDS,
+      SIDEWALK_MAX_Y,
+      540,
+    );
+    expect(onSidewalk.valid).toBe(false);
+    expect(onSidewalk.issues.some((issue) => issue.reason.includes("Lane anchor"))).toBe(true);
+  });
+
+  it("progresses animal movement and animation state over time even when quiet", () => {
+    const scene = buildAlleyScene(DEMO_FIXTURE_MAP["no-activity"]);
+    const sim = createInitialSimulation(scene);
+    const initialSnapshot = sim.animals.map((a) => ({
+      id: a.id,
+      x: a.x,
+      y: a.y,
+      state: a.state,
+      animTimeMs: a.animTimeMs,
+      spriteId: a.spriteId,
+    }));
+
+    for (let i = 0; i < 200; i++) {
+      stepSimulation(sim, 100, scene);
+    }
+
+    const movedOrChanged = sim.animals.some((animal, idx) => {
+      const init = initialSnapshot[idx]!;
+      return (
+        Math.hypot(animal.x - init.x, animal.y - init.y) > 0.5 ||
+        animal.state !== init.state ||
+        animal.spriteId !== init.spriteId
+      );
+    });
+    expect(movedOrChanged).toBe(true);
+    expect(sim.animals.every((a, idx) => a.animTimeMs > initialSnapshot[idx]!.animTimeMs)).toBe(true);
+  });
+
+  it("spawns new visitor NPCs onto valid sidewalk paths when eligible", () => {
+    const scene = buildAlleyScene(DEMO_FIXTURE_MAP["high-activity"]);
+    const sim = createInitialSimulation(scene);
+    // Keep storefront workers only so visitor slots are open and eligible
+    sim.npcs = sim.npcs.filter((n) => n.state === "working");
+    const workerCount = sim.npcs.length;
+    sim.spawnCooldowns.npcMs = 0;
+
+    stepSimulation(sim, 20, scene);
+
+    expect(sim.npcs.length).toBeGreaterThan(workerCount);
+    expect(sim.npcs.length).toBeLessThanOrEqual(SIMULATION_CAPS.MAX_NPCS);
+    const spawned = sim.npcs[sim.npcs.length - 1]!;
+    expect(spawned.state).toBe("walking");
+    expect(spawned.y).toBeLessThanOrEqual(SIDEWALK_MAX_Y);
+    expect(spawned.path.every((p) => p.y >= 354 && p.y <= SIDEWALK_MAX_Y)).toBe(true);
+  });
+
+  it("transitions dwelling NPCs to leaving, releases reserved slots, and despawns offscreen", () => {
+    const scene = buildAlleyScene(DEMO_FIXTURE_MAP["medium-activity"]);
+    const sim = createInitialSimulation(scene);
+    const dwelling = sim.npcs.find((n) => n.state !== "working" && n.reservedSlotId !== null);
+    expect(dwelling).toBeDefined();
+
+    const targetNpcId = dwelling!.id;
+    const slotId = dwelling!.reservedSlotId!;
+    // Put NPC into its dwelling state right before timer expiration
+    dwelling!.state = dwelling!.role === "coffee_customer" ? "drinking" : "shopping";
+    dwelling!.stateTimerMs = 20;
+    expect(isSlotAvailable(sim.reservedSlots, slotId)).toBe(false);
+
+    stepSimulation(sim, 20, scene);
+
+    expect(dwelling!.state).toBe("leaving");
+    expect(dwelling!.reservedSlotId).toBeNull();
+    expect(isSlotAvailable(sim.reservedSlots, slotId)).toBe(true);
+
+    // Step until the departing NPC exits the scene cleanly
+    for (let i = 0; i < 400; i++) {
+      stepSimulation(sim, 100, scene);
+      if (!sim.npcs.some((n) => n.id === targetNpcId)) break;
+    }
+    expect(sim.npcs.some((n) => n.id === targetNpcId)).toBe(false);
+    expect(isSlotAvailable(sim.reservedSlots, slotId)).toBe(true);
   });
 
   it("keeps every pedestrian path strictly on the sidewalk (never inside vehicle lanes)", () => {

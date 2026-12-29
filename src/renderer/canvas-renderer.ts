@@ -5,6 +5,7 @@ import type { AlleySceneModel, OverheadWire, SceneEntity } from "@/engine/scene-
 import { SCENE_HEIGHT, SCENE_WIDTH } from "@/engine/tilemap";
 import { computeDrawRect, type CameraState } from "./camera";
 import { renderLightingPass, renderSky } from "./lighting";
+import type { LightingMode } from "@/engine/scene-types";
 
 export interface RenderOptions {
   elapsedMs?: number;
@@ -168,7 +169,7 @@ function drawStaticBaseLayers(
   // Layer 3: Static architecture (non-animated, non-night-emissive, respecting dayOnly)
   for (const entity of scene.entities) {
     if (entity.nightOnly || entity.renderPass !== "architecture") continue;
-    if (entity.dayOnly && scene.lightingMode !== "day") continue;
+    if (entity.dayOnly && scene.lightingMode !== "day" && scene.lightingMode !== "dawn") continue;
     const meta = getSpriteMeta(entity.spriteId as SpriteId);
     if (meta?.animation && entity.staticFrame === undefined) continue;
     drawSpriteEntity(ctx, entity, assets, 0, true, missingAssets, onMissingAsset);
@@ -190,14 +191,15 @@ function drawDynamicAndLightingLayers(
   let drawnEntities = 0;
 
   const nightEmissives: SceneEntity[] = [];
+  const showNightEmissives = scene.lightingMode === "night" || scene.lightingMode === "dusk";
   for (const entity of scene.entities) {
     if (entity.nightOnly) {
-      if (scene.lightingMode === "night") {
+      if (showNightEmissives) {
         nightEmissives.push(entity);
       }
       continue;
     }
-    if (entity.dayOnly && scene.lightingMode !== "day") continue;
+    if (entity.dayOnly && scene.lightingMode !== "day" && scene.lightingMode !== "dawn") continue;
     if (entity.renderPass === "architecture") {
       const meta = getSpriteMeta(entity.spriteId as SpriteId);
       if (meta?.animation && entity.staticFrame === undefined) {
@@ -236,15 +238,19 @@ function drawDynamicAndLightingLayers(
     }
   }
 
-  // Layer 6: Atmospheric Day / Night lighting pass
+  // Layer 6: Atmospheric Dawn / Day / Dusk / Night lighting pass
   renderLightingPass(ctx, scene, elapsedMs, reducedMotion);
 
-  // Paint crisp emissive lit windows & Residence 17 study room ON TOP of nocturnal multiply grade
-  if (scene.lightingMode === "night") {
+  // Paint crisp emissive lit windows & Residence 17 study room ON TOP of dusk/nocturnal multiply grade
+  if (showNightEmissives) {
+    const emissiveAlpha = scene.lightingMode === "dusk" ? 0.72 : 1;
+    ctx.save();
+    ctx.globalAlpha = emissiveAlpha;
     for (const entity of nightEmissives) {
       drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets, onMissingAsset);
       drawnEntities++;
     }
+    ctx.restore();
     if (scene.room17Lit) {
       const room = scene.entities.find((e) => e.id === "arch_res17_room");
       if (room) {
@@ -350,19 +356,34 @@ export function blitWorldToViewport(
   viewportW: number,
   viewportH: number,
   dpr: number,
-  lightingMode: "day" | "night",
+  lightingMode: LightingMode,
   hoveredSpot?: { x: number; y: number; width: number; height: number } | null,
 ): void {
   viewportCtx.save();
   viewportCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   viewportCtx.imageSmoothingEnabled = false;
 
-  viewportCtx.fillStyle = lightingMode === "night" ? "#161d2e" : "#8cb4c9";
+  const skyFill =
+    lightingMode === "night"
+      ? "#161d2e"
+      : lightingMode === "dusk"
+        ? "#2b3556"
+        : lightingMode === "dawn"
+          ? "#5f7ea0"
+          : "#8cb4c9";
+  viewportCtx.fillStyle = skyFill;
   viewportCtx.fillRect(0, 0, viewportW, viewportH);
 
   const rect = computeDrawRect(camera, viewportW, viewportH, SCENE_WIDTH, SCENE_HEIGHT);
   if (rect.y + rect.height < viewportH) {
-    viewportCtx.fillStyle = lightingMode === "night" ? "#212530" : "#705d4e";
+    viewportCtx.fillStyle =
+      lightingMode === "night"
+        ? "#212530"
+        : lightingMode === "dusk"
+          ? "#3c3235"
+          : lightingMode === "dawn"
+            ? "#6e5c52"
+            : "#705d4e";
     viewportCtx.fillRect(0, rect.y + rect.height, viewportW, viewportH - (rect.y + rect.height));
   }
 
@@ -384,7 +405,7 @@ export function blitWorldToViewport(
     const sy = Math.round(rect.y + hoveredSpot.y * camera.zoom);
     const sw = Math.round(hoveredSpot.width * camera.zoom);
     const sh = Math.round(hoveredSpot.height * camera.zoom);
-    viewportCtx.strokeStyle = lightingMode === "night" ? "#ffd98a" : "#f7e8c8";
+    viewportCtx.strokeStyle = lightingMode === "night" || lightingMode === "dusk" ? "#ffd98a" : "#f7e8c8";
     viewportCtx.lineWidth = 2;
     viewportCtx.strokeRect(sx - 2, sy - 2, sw + 4, sh + 4);
   }

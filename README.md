@@ -7,7 +7,7 @@ GitHem là dự án creative coding tái hiện hoạt động đóng góp GitHu
 
 GitHem không phải công cụ chấm điểm năng suất hay trò chơi cày cuốc. Mục tiêu của dự án là một góc phố tĩnh lặng, ấm áp để ngắm nhìn.
 
-> **Lưu ý dữ liệu demo:** Phiên bản hiện tại (Phase 1.3.1) chỉ sử dụng bộ dữ liệu minh họa (demo fixtures) xác định trước. Chưa tích hợp GitHub API trực tiếp và chưa tự động đồng bộ giờ địa phương.
+> **Lưu ý dữ liệu demo:** Phiên bản hiện tại (Phase 1.4) chỉ sử dụng bộ dữ liệu minh họa (demo fixtures) xác định trước. Ánh sáng và biến thể ngày đã tự động theo giờ địa phương và múi giờ người dùng chọn, nhưng chưa tích hợp GitHub API trực tiếp và chưa có nhật ký lịch sử đầy đủ.
 >
 > **Tuyên bố miễn trừ trách nhiệm:** GitHem là dự án sáng tạo độc lập và không trực thuộc, không được bảo trợ hay đại diện cho HCMUTE.
 
@@ -23,25 +23,38 @@ GitHem không phải công cụ chấm điểm năng suất hay trò chơi cày 
 - **Hẻm 18** - Con hẻm phụ hút sâu theo phối cảnh ba phần tư với dây phơi, đèn tường và mèo mướp nghỉ ngơi.
 - **Khuôn viên HCMUTE (tái hiện nghệ thuật)** - Tòa kính xanh ngọc, cột trắng, một biển `HCMUTE` duy nhất trên mặt đứng chính, cổng vòm gắn huy hiệu cách điệu, lối đi mở thấy hàng cây sân trong, chốt bảo vệ kèm barie, bảng tin trường, cột cờ và bãi xe đạp. Trang phục sinh viên lấy cảm hứng từ bảng màu xanh - trắng và không khẳng định là đồng phục chính thức.
 
-## Kiến trúc và tính năng đã triển khai (Phase 1.3.1)
+## Kiến trúc và tính năng đã triển khai (Phase 1.4)
 
-- **Kiến trúc tĩnh sẵn sàng cho Cloudflare Pages (`output: "export"`):** Build sinh trực tiếp thư mục `out/` kèm `public/_headers` (headers bảo mật và CSP). Font chữ được đóng gói cục bộ qua `@fontsource` (không phụ thuộc mạng Google Fonts lúc build hay runtime).
+- **Ánh sáng tự động theo giờ địa phương (`src/domain/time/local-time.ts`):**
+  - Module thuần TypeScript dùng native `Intl.DateTimeFormat`, hỗ trợ múi giờ thiết bị mặc định, múi giờ IANA tùy chọn, đồng hồ có thể chèn cho kiểm thử, xử lý DST, múi giờ lệch nửa giờ (`+05:30`) và phần tư giờ (`+05:45`).
+  - 4 giai đoạn ánh sáng nghệ thuật (không phải tính toán thiên văn): `Dawn` (`05:00-06:59`), `Day` (`07:00-16:59`), `Dusk` (`17:00-18:59`), `Night` (`19:00-04:59`).
+  - Đã bỏ nút đổi Day/Night thủ công khỏi giao diện người dùng bình thường; thay bằng huy hiệu giờ địa phương chỉ đọc trên thanh HUD trên cùng và mục **Local Time & Timezone** trong panel `Info` (lưu cục bộ, fallback an toàn khi `localStorage` lỗi hoặc múi giờ không hợp lệ).
+  - Tự lên lịch đúng mốc đổi giờ tiếp theo bằng `setTimeout` (không polling liên tục mỗi giây/phút), đồng thời cập nhật lại khi tab hiển thị trở lại (`visibilitychange`) hoặc cửa sổ lấy lại focus (`focus`).
+  - Chuyển giai đoạn ánh sáng giữ nguyên trạng thái mô phỏng NPC, giao thông, thú cưng, `elapsedMs`, seed ngày, camera, zoom và Focus Mode.
+- **Biến thể ngẫu nhiên xác định theo ngày (`calendarDate`):**
+  - Ngày lịch (`YYYY-MM-DD`) được suy ra theo múi giờ đã chọn; giờ hiện tại không bao giờ tham gia vào seed hàng ngày.
+  - Đổi giờ trong cùng ngày giữ nguyên seed; qua nửa đêm hoặc đổi múi giờ vượt ranh giới ngày sẽ tạo biến thể ngày mới mà không dịch chuyển địa điểm cố định.
+- **Củng cố trước Alpha (Pre-alpha hardening):**
+  - Kiểm tra tham số preview (`fixture`, `focus`, `time`, `tz`, `freezeClock`) an toàn bằng `Object.prototype.hasOwnProperty.call` và regex ISO-8601 nghiêm ngặt trong `src/domain/preview-params.ts` (loại bỏ `constructor`, `toString`, `__proto__`).
+  - Chính sách cache an toàn trong `public/_headers`: bỏ `immutable` khỏi đường dẫn sprite ổn định `/assets/alley-v1/*` (`max-age=3600, must-revalidate`) và giữ `immutable` cho `/_next/static/*`.
+  - Tăng cường kiểm thử khoảng sáng làn xe (`validateTrafficLaneClearance`), chuyển động/hoạt ảnh thú cưng, sinh NPC, trả chỗ ngồi khi rời đi, và vẽ NPC đang đi bộ.
+- **Kiến trúc tĩnh sẵn sàng cho Cloudflare Pages (`output: "export"`):** Build sinh trực tiếp thư mục `out/` kèm `public/_headers`. Font chữ được đóng gói cục bộ qua `@fontsource` (không phụ thuộc mạng Google Fonts lúc build hay runtime).
 - **Hệ thống mô phỏng sinh động (`src/engine/simulation/`):**
   - Tách biệt dữ liệu mô phỏng thuần TypeScript khỏi Canvas/React.
   - NPC di chuyển strictly trên vỉa hè (`y <= 432`), không đi xuống lòng đường xe chạy (`y = 482` hướng tây, `y = 504` hướng đông).
   - Kiểm soát khoảng cách và tốc độ giữa các xe cùng làn (không vượt đè hay xuyên qua nhau).
-  - Bước thời gian cố định có giới hạn (`FIXED_STEP_MS = 20ms`, tối đa 5 bước mỗi khung hình), giữ trạng thái liên tục khi đổi Day/Night.
+  - Bước thời gian cố định có giới hạn (`FIXED_STEP_MS = 20ms`, tối đa 5 bước mỗi khung hình), giữ trạng thái liên tục khi đổi giai đoạn ánh sáng.
   - NPC đứng chờ/mua sắm/đứng yên dùng frame `0` (không đi bộ tại chỗ).
   - Chim có cơ chế giữ chỗ đậu riêng biệt (không đậu trùng điểm).
   - Mèo, chó vàng và chim luôn sống động kể cả ở kịch bản không có đóng góp (`no-activity`).
 - **Tải tài nguyên và chẩn đoán an toàn:** Trạng thái `loading` / `ready` / `error` rõ ràng, không báo `ready` giả khi lỗi ảnh PNG, hỗ trợ nút `Retry`, giới hạn `window.__GITHEM_DEBUG__` chỉ cho môi trường không phải production, listener `wheel` dạng `{ passive: false }` không gây cảnh báo console.
 - **Khả năng truy cập và di động:** Bỏ `maximumScale: 1` để giữ zoom trình duyệt, hỗ trợ chụm hai ngón pinch-to-zoom, tăng kích thước vùng chạm trên mobile, đóng panel `Scenarios`/`Summary`/`Info`/`Noticeboard` bằng `Escape`, giữ toàn bộ 7 địa điểm không bị cắt ở `1280x800` và không hở khoảng trống dọc ở `768x1024`.
-- **Kiểm thử và CI:** Vitest unit tests (bao gồm kiểm thử chống đột biến M1/M2 và mô phỏng 120 giây trên cả 6 kịch bản), Playwright E2E chạy trực tiếp trên bản static export `out/` qua `scripts/serve-static.mjs`, và GitHub Actions workflow (`.github/workflows/ci.yml`).
+- **Kiểm thử và CI:** Vitest unit tests (bao gồm kiểm thử chống đột biến M1/M2, khoảng sáng làn xe và mô phỏng 120 giây trên cả 6 kịch bản), Playwright E2E chạy trực tiếp trên bản static export `out/` qua `scripts/serve-static.mjs` với đồng hồ ghim cố định để không phụ thuộc múi giờ máy chạy, và GitHub Actions workflow (`.github/workflows/ci.yml`).
 
 ## Quyết định kỹ thuật và lộ trình
 
-- **Quyết định kỹ thuật:** Native Canvas 2D + `WorldRenderCache` lưu nền tĩnh; font chữ tự lưu trữ SIL OFL-1.1; seed biến thể hàng ngày tách biệt bố cục cố định (`src/engine/seed.ts`); ảnh snapshot visual regression chỉ chụp `<canvas>` để giảm sai lệch font giữa các hệ điều hành.
-- **Chưa triển khai / trì hoãn:** GitHub API trực tiếp, xác thực, cơ sở dữ liệu, trang nhật ký lịch sử đầy đủ, tự động chuyển ánh sáng theo múi giờ (Phase 1.4), thời tiết, lễ hội, âm thanh, widget di động, xuất ảnh PNG/README và triển khai công khai.
+- **Quyết định kỹ thuật:** Native Canvas 2D + `WorldRenderCache` lưu nền tĩnh; font chữ tự lưu trữ SIL OFL-1.1; seed biến thể hàng ngày tách biệt bố cục cố định (`src/engine/seed.ts`); ảnh snapshot visual regression chỉ chụp `<canvas>` với thời gian ghim cố định (`?freezeClock=1&time=...&tz=UTC`).
+- **Chưa triển khai / trì hoãn:** GitHub API trực tiếp, xác thực, cơ sở dữ liệu, trang nhật ký lịch sử đầy đủ (Phase 2.1), thời tiết, lễ hội, âm thanh, widget di động, xuất ảnh PNG/README, nâng cấp `zod` v4 (sẽ xử lý trước khi nhận dữ liệu GitHub trực tiếp), và triển khai công khai.
 
 ## Quản lý bản quyền, font và tài sản
 
@@ -51,7 +64,7 @@ GitHem không phải công cụ chấm điểm năng suất hay trò chơi cày 
   - `@fontsource/jetbrains-mono` (SIL OFL-1.1)
 - **Tài sản hình ảnh:**
   - 11 sprite sheet PNG gốc (`public/assets/alley-v1/`, tổng `36,886 bytes` / `36.02 KB`) do dự án tự sinh bằng mã nguồn TypeScript (`scripts/pixel-art/`).
-  - **Hạng mục bản quyền chưa giải quyết:** Bản pixel art chân dung Rosé (`drawRosePortrait` trong `scripts/pixel-art/neighborhood-buildings-sheet.ts`) được chuyển thể từ ảnh tham chiếu do chủ sở hữu cung cấp và chưa có xác nhận quyền phân phối công khai.
+  - **Hạng mục bản quyền chưa giải quyết:** Bản pixel art chân dung Rosé (`drawRosePortrait` trong `scripts/pixel-art/neighborhood-buildings-sheet.ts`) là tác phẩm chuyển thể pixel art từ ảnh tham chiếu do chủ sở hữu cung cấp (không phải nhân vật hư cấu) và chưa có xác nhận quyền phân phối công khai.
     - Bản build công khai mặc định **không** vẽ chân dung này và thay bằng tranh hoàng hôn tối giản trung tính (`drawNeutralArtPoster`). Chỉ bật cục bộ khi đặt `GITHEM_INCLUDE_PERSONAL_PORTRAIT=1`.
     - **Lưu ý minh bạch lịch sử Git:** Ảnh `neighborhood-buildings-sheet.png` ở commit trước đó (`3d63130` trên nhánh `feat/phase-1.2-personal-landmarks` / PR #2) vẫn có mặt trong lịch sử Git. Việc thay thế trong bản build mới không xóa bỏ lịch sử Git trước đó. Dự án không tự ý viết lại lịch sử Git.
 - **Đề xuất định hướng giấy phép (chờ chủ sở hữu phê duyệt, chưa tạo tệp `LICENSE`):**

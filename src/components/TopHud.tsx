@@ -1,16 +1,17 @@
 "use client";
 
 import { SITE_CONFIG } from "@/config/site";
+import { getLightingPeriodLabel, type LocalTimeSnapshot } from "@/domain/time/local-time";
 import type { LightingMode } from "@/engine/scene-types";
 
 interface TopHudProps {
   lightingMode: LightingMode;
+  timeState: LocalTimeSnapshot;
   isFullscreen: boolean;
   fullscreenNotice: string | null;
   infoOpen: boolean;
   noticeboardOpen: boolean;
   showCreatorCredit: boolean;
-  onSelectLighting: (mode: LightingMode) => void;
   onToggleFullscreen: () => void;
   onEnterFocusMode: () => void;
   onToggleInfo: () => void;
@@ -19,25 +20,26 @@ interface TopHudProps {
 
 export function TopHud({
   lightingMode,
+  timeState,
   isFullscreen,
   fullscreenNotice,
   infoOpen,
   noticeboardOpen,
   showCreatorCredit,
-  onSelectLighting,
   onToggleFullscreen,
   onEnterFocusMode,
   onToggleInfo,
   onToggleNoticeboard,
 }: TopHudProps) {
-  const isNight = lightingMode === "night";
-  const surface = isNight ? "hud-night" : "hud-day";
-  const btnIdle = isNight
+  const isDark = lightingMode === "night" || lightingMode === "dusk";
+  const surface = isDark ? "hud-night" : "hud-day";
+  const btnIdle = isDark
     ? "border-[#3c4a66] bg-[#1e2638]/70 text-[#d9d0c0] hover:bg-[#2a344c]"
     : "border-[#c4ab8a] bg-[#fbf5e9]/80 text-[#3c2c20] hover:bg-[#efe3cd]";
-  const btnActive = isNight
+  const btnActive = isDark
     ? "border-[#e0a848] bg-[#e0a848]/20 text-[#ffe1a0]"
     : "border-[#9f3822] bg-[#b4462c] text-[#fbf5ea]";
+  const periodLabel = getLightingPeriodLabel(timeState.lightingPeriod);
 
   return (
     <div className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-2 p-2.5 sm:p-4">
@@ -49,16 +51,16 @@ export function TopHud({
         >
           <div className="leading-none">
             <h1 className="font-serif text-lg font-semibold tracking-tight sm:text-xl">
-              Git<span className={isNight ? "text-[#e8b863]" : "text-[#b4462c]"}>Hem</span>
+              Git<span className={isDark ? "text-[#e8b863]" : "text-[#b4462c]"}>Hem</span>
             </h1>
-            <p className={`hidden font-serif text-[11px] italic sm:block ${isNight ? "text-[#b7afa1]" : "text-[#6a5545]"}`}>
+            <p className={`hidden font-serif text-[11px] italic sm:block ${isDark ? "text-[#b7afa1]" : "text-[#6a5545]"}`}>
               {SITE_CONFIG.vietnameseTagline}
             </p>
           </div>
           <span
             data-testid="demo-data-badge"
             className={`rounded-sm border px-1.5 py-0.5 font-mono text-[9px] font-medium uppercase tracking-[0.1em] ${
-              isNight
+              isDark
                 ? "border-[#e0a848]/50 bg-[#e0a848]/15 text-[#ffd98a]"
                 : "border-[#b4462c]/45 bg-[#b4462c]/10 text-[#8c331e]"
             }`}
@@ -72,7 +74,7 @@ export function TopHud({
           <div
             data-testid="creator-credit"
             className={`w-fit rounded-[2px] border-2 px-2 py-0.5 font-mono text-[10px] leading-tight shadow-sm ${
-              isNight
+              isDark
                 ? "border-[#73512f] bg-[#1b2232]/90 text-[#e8dcc7]"
                 : "border-[#734b2e] bg-[#f5e7c9]/95 text-[#36251c]"
             }`}
@@ -86,7 +88,7 @@ export function TopHud({
               rel="noreferrer"
               data-testid="creator-credit-link"
               className={`font-semibold underline underline-offset-2 transition-colors ${
-                isNight
+                isDark
                   ? "text-[#ffd98a] hover:text-[#fff3cc]"
                   : "text-[#8c331e] hover:text-[#b4462c]"
               }`}
@@ -97,43 +99,20 @@ export function TopHud({
         )}
       </div>
 
-      {/* Top Right: Compact Lighting, Board, Focus, Fullscreen, and Info Controls */}
+      {/* Top Right: Read-Only Local Time Badge + Board, Focus, Fullscreen, and Info Controls */}
       <div className="pointer-events-auto flex flex-col items-end gap-1.5">
         <div className={`flex flex-wrap items-center gap-1 rounded-sm border p-1 ${surface}`}>
-          <div
-            role="group"
-            aria-label="Lighting mode"
-            className="inline-flex overflow-hidden rounded-sm border border-current/15"
+          <span
+            data-testid="local-time-badge"
+            title={`Local time in ${timeState.timeZone} (${timeState.isoDate})`}
+            className={`inline-flex min-h-[36px] sm:min-h-[28px] items-center rounded-sm border px-2 py-1 font-mono text-[11px] font-medium ${
+              isDark
+                ? "border-[#3c4a66]/80 bg-[#141b2a]/75 text-[#e8dcc7]"
+                : "border-[#c4ab8a]/80 bg-[#f6ecd7]/90 text-[#3c2c20]"
+            }`}
           >
-            <button
-              type="button"
-              aria-pressed={lightingMode === "day"}
-              data-testid="lighting-btn-day"
-              onClick={() => onSelectLighting("day")}
-              className={`min-h-[36px] sm:min-h-[28px] px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                lightingMode === "day"
-                  ? "bg-[#c58f32] text-[#241b15]"
-                  : isNight
-                    ? "text-[#a99f91] hover:text-[#ece4d5]"
-                    : "text-[#5b4a3d]"
-              }`}
-            >
-              Day
-            </button>
-            <button
-              type="button"
-              aria-pressed={lightingMode === "night"}
-              data-testid="lighting-btn-night"
-              onClick={() => onSelectLighting("night")}
-              className={`min-h-[36px] sm:min-h-[28px] px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                lightingMode === "night"
-                  ? "bg-[#314873] text-[#f5ecd9]"
-                  : "text-[#45352a] hover:bg-[#e6d6bc]"
-              }`}
-            >
-              Night
-            </button>
-          </div>
+            {timeState.formattedTime} - {periodLabel}
+          </span>
 
           <button
             type="button"

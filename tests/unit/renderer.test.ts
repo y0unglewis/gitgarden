@@ -81,6 +81,39 @@ describe("Canvas renderer safety, NPC rendering & layer caching", () => {
     expect(animalDraws).toBeGreaterThanOrEqual(5);
   });
 
+  it("renders walking NPCs from livingActors with advancing source X across walk frames", () => {
+    const atlas = createFakeAtlas();
+    const scene = buildAlleyScene(DEMO_FIXTURE_MAP["high-activity"], { lightingMode: "day" });
+    const sim = createInitialSimulation(scene);
+    const walker = sim.npcs.find((n) => n.state === "walking" && n.spriteId.endsWith("_walk"));
+    expect(walker).toBeDefined();
+
+    const frame0Mock = createMockCtx();
+    walker!.animTimeMs = 0;
+    renderAlleyScene(frame0Mock.ctx, scene, atlas, {
+      dynamicEntities: projectSimulationEntities(sim),
+    });
+
+    const frame1Mock = createMockCtx();
+    walker!.animTimeMs = 240;
+    renderAlleyScene(frame1Mock.ctx, scene, atlas, {
+      dynamicEntities: projectSimulationEntities(sim),
+    });
+
+    const getLivingDrawArgs = (mock: ReturnType<typeof createMockCtx>) =>
+      (mock.ctx.drawImage as ReturnType<typeof vi.fn>).mock.calls.filter(
+        (call) => call[0] === atlas.sheets.livingActors,
+      );
+
+    const draws0 = getLivingDrawArgs(frame0Mock);
+    const draws1 = getLivingDrawArgs(frame1Mock);
+    expect(draws0.length).toBeGreaterThanOrEqual(1);
+    expect(draws1.length).toBe(draws0.length);
+
+    const advanced = draws0.some((call0, i) => call0[1] !== draws1[i]?.[1]);
+    expect(advanced).toBe(true);
+  });
+
   it("caches static layer in WorldRenderCache while redrawing dynamic NPCs every frame", () => {
     const staticMock = createMockCtx();
     const frameMock = createMockCtx();
@@ -114,14 +147,26 @@ describe("Canvas renderer safety, NPC rendering & layer caching", () => {
     }
   });
 
-  it("renders distinct lighting passes between Day and Night modes", () => {
-    const dayMock = createMockCtx();
-    const nightMock = createMockCtx();
+  it("renders distinct lighting passes across Dawn, Day, Dusk, and Night modes", () => {
     const atlas = createFakeAtlas();
+    const dawnMock = createMockCtx();
+    const dayMock = createMockCtx();
+    const duskMock = createMockCtx();
+    const nightMock = createMockCtx();
 
+    renderAlleyScene(
+      dawnMock.ctx,
+      buildAlleyScene(DEMO_FIXTURE_MAP["medium-activity"], { lightingMode: "dawn" }),
+      atlas,
+    );
     renderAlleyScene(
       dayMock.ctx,
       buildAlleyScene(DEMO_FIXTURE_MAP["medium-activity"], { lightingMode: "day" }),
+      atlas,
+    );
+    renderAlleyScene(
+      duskMock.ctx,
+      buildAlleyScene(DEMO_FIXTURE_MAP["medium-activity"], { lightingMode: "dusk" }),
       atlas,
     );
     renderAlleyScene(
@@ -130,6 +175,8 @@ describe("Canvas renderer safety, NPC rendering & layer caching", () => {
       atlas,
     );
 
+    expect(dawnMock.ops.length).toBeGreaterThan(dayMock.ops.length);
+    expect(duskMock.ops.length).toBeGreaterThan(dawnMock.ops.length);
     expect(nightMock.ops.length).toBeGreaterThan(dayMock.ops.length);
     expect(nightMock.ctx.fillRect).toHaveBeenCalled();
   });

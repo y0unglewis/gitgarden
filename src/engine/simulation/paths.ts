@@ -1,3 +1,4 @@
+import { getSpriteMeta, type SpriteId } from "@/assets/registry";
 import type { Point } from "./types";
 
 /** Sidewalk corridors keeping pedestrians strictly on the wide terrazzo sidewalk (y=348..430) */
@@ -13,6 +14,76 @@ export const ROAD_LANES = {
   west: { y: 482, spawnX: 1008, despawnX: -48, dir: -1 as const, flipX: true },
   east: { y: 504, spawnX: -48, despawnX: 1008, dir: 1 as const, flipX: false },
 } as const;
+
+export const TRAFFIC_SPRITE_IDS: readonly SpriteId[] = [
+  "traffic_motorbike_a",
+  "traffic_motorbike_b",
+  "traffic_delivery_rider",
+  "traffic_cyclist",
+] as const;
+
+export interface TrafficLaneClearanceIssue {
+  lane: string;
+  spriteId: SpriteId;
+  laneY: number;
+  topY: number;
+  bottomY: number;
+  reason: string;
+}
+
+/**
+ * Validates that every rendered traffic sprite traveling on each lane stays strictly
+ * below the sidewalk boundary (`SIDEWALK_MAX_Y`) and within vertical world bounds.
+ */
+export function validateTrafficLaneClearance(
+  lanes: Readonly<Record<string, { y: number }>>,
+  spriteIds: readonly SpriteId[] = TRAFFIC_SPRITE_IDS,
+  sidewalkMaxY: number = SIDEWALK_MAX_Y,
+  sceneHeight: number = 540,
+): { valid: boolean; issues: TrafficLaneClearanceIssue[] } {
+  const issues: TrafficLaneClearanceIssue[] = [];
+
+  for (const [laneName, lane] of Object.entries(lanes)) {
+    for (const spriteId of spriteIds) {
+      const meta = getSpriteMeta(spriteId);
+      const topY = lane.y - meta.anchorY;
+      const bottomY = topY + meta.h;
+
+      if (lane.y <= sidewalkMaxY) {
+        issues.push({
+          lane: laneName,
+          spriteId,
+          laneY: lane.y,
+          topY,
+          bottomY,
+          reason: `Lane anchor y=${lane.y} overlaps sidewalk (max ${sidewalkMaxY})`,
+        });
+      } else if (topY <= sidewalkMaxY) {
+        issues.push({
+          lane: laneName,
+          spriteId,
+          laneY: lane.y,
+          topY,
+          bottomY,
+          reason: `Rendered sprite topY=${topY} encroaches onto sidewalk (max ${sidewalkMaxY})`,
+        });
+      }
+
+      if (bottomY > sceneHeight) {
+        issues.push({
+          lane: laneName,
+          spriteId,
+          laneY: lane.y,
+          topY,
+          bottomY,
+          reason: `Rendered sprite bottomY=${bottomY} clips past scene height ${sceneHeight}`,
+        });
+      }
+    }
+  }
+
+  return { valid: issues.length === 0, issues };
+}
 
 /** Named storefront interaction points & worker anchors */
 export const INTERACTION_SLOTS = {

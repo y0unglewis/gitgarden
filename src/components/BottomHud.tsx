@@ -39,7 +39,7 @@ export function BottomHud({
   onFit,
   onReset,
 }: BottomHudProps) {
-  const isNight = lightingMode === "night";
+  const isNight = lightingMode === "night" || lightingMode === "dusk";
   const isUnavailable = activity.availability === "unavailable";
   const surface = isNight ? "hud-night" : "hud-day";
   const muted = isNight ? "text-[#a99f91]" : "text-[#635042]";

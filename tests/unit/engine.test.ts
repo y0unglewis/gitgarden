@@ -19,21 +19,41 @@ describe("Alley scene engine", () => {
     expect(second).toEqual(first);
   });
 
-  it("preserves exact entity layout coordinates between Day and Night modes", () => {
+  it("preserves exact entity layout coordinates and seed across Dawn, Day, Dusk, and Night", () => {
+    const modes = ["dawn", "day", "dusk", "night"] as const;
     for (const fixture of Object.values(DEMO_FIXTURE_MAP)) {
-      const day = buildAlleyScene(fixture, { lightingMode: "day" });
-      const night = buildAlleyScene(fixture, { lightingMode: "night" });
-
-      expect(night.seed).toBe(day.seed);
-      expect(night.tiles).toEqual(day.tiles);
-      expect(night.counts).toEqual(day.counts);
-      expect(night.wires).toEqual(day.wires);
-      expect(night.interactiveSpots).toEqual(day.interactiveSpots);
-      expect(night.waypoints).toEqual(day.waypoints);
-      expect(night.entities.map((e) => ({ id: e.id, x: e.x, y: e.y, sortY: e.sortY }))).toEqual(
-        day.entities.map((e) => ({ id: e.id, x: e.x, y: e.y, sortY: e.sortY })),
-      );
+      const base = buildAlleyScene(fixture, { lightingMode: "day", calendarDate: "2026-05-10" });
+      for (const mode of modes) {
+        const candidate = buildAlleyScene(fixture, {
+          lightingMode: mode,
+          calendarDate: "2026-05-10",
+        });
+        expect(candidate.seed).toBe(base.seed);
+        expect(candidate.tiles).toEqual(base.tiles);
+        expect(candidate.counts).toEqual(base.counts);
+        expect(candidate.wires).toEqual(base.wires);
+        expect(candidate.interactiveSpots).toEqual(base.interactiveSpots);
+        expect(candidate.waypoints).toEqual(base.waypoints);
+        expect(candidate.entities.map((e) => ({ id: e.id, x: e.x, y: e.y, sortY: e.sortY }))).toEqual(
+          base.entities.map((e) => ({ id: e.id, x: e.x, y: e.y, sortY: e.sortY })),
+        );
+      }
     }
+  });
+
+  it("keeps daily seed identical across hours of the same date and varies across dates", () => {
+    const fixture = DEMO_FIXTURE_MAP["medium-activity"];
+    const morning = buildAlleyScene(fixture, { lightingMode: "dawn", calendarDate: "2026-05-10" });
+    const noon = buildAlleyScene(fixture, { lightingMode: "day", calendarDate: "2026-05-10" });
+    const evening = buildAlleyScene(fixture, { lightingMode: "dusk", calendarDate: "2026-05-10" });
+    const night = buildAlleyScene(fixture, { lightingMode: "night", calendarDate: "2026-05-10" });
+    const nextDay = buildAlleyScene(fixture, { lightingMode: "day", calendarDate: "2026-05-11" });
+
+    expect(morning.seed).toBe(noon.seed);
+    expect(evening.seed).toBe(noon.seed);
+    expect(night.seed).toBe(noon.seed);
+    expect(nextDay.seed).not.toBe(noon.seed);
+    expect(nextDay.seeds.dailyEnvSeed).not.toBe(noon.seeds.dailyEnvSeed);
   });
 
   it("maps zero activity to a closed quiet café with stacked stools and no customers", () => {

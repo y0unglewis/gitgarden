@@ -1,13 +1,16 @@
 import { getSpriteMeta, TILE_REGISTRY, type SheetId, type SpriteId } from "@/assets/registry";
 import type { LoadedAssetAtlas } from "@/assets/loader";
+import { sortSceneEntities } from "@/engine/depth-sort";
 import type { AlleySceneModel, OverheadWire, SceneEntity } from "@/engine/scene-types";
 import { SCENE_HEIGHT, SCENE_WIDTH } from "@/engine/tilemap";
 import { computeDrawRect, type CameraState } from "./camera";
 import { renderLightingPass, renderSky } from "./lighting";
+import type { LightingMode } from "@/engine/scene-types";
 
 export interface RenderOptions {
   elapsedMs?: number;
   reducedMotion?: boolean;
+  dynamicEntities?: readonly SceneEntity[];
   onMissingAsset?: (key: string) => void;
 }
 
@@ -163,15 +166,100 @@ function drawStaticBaseLayers(
   ctx.fillStyle = "rgba(28, 22, 30, 0.12)";
   ctx.fillRect(0, 351, SCENE_WIDTH, 4);
 
-  // Layer 3: Static architecture (non-animated, non-night-emissive)
+  // Layer 3: Static architecture (non-animated, non-night-emissive, respecting dayOnly)
   for (const entity of scene.entities) {
     if (entity.nightOnly || entity.renderPass !== "architecture") continue;
+    if (entity.dayOnly && scene.lightingMode !== "day" && scene.lightingMode !== "dawn") continue;
     const meta = getSpriteMeta(entity.spriteId as SpriteId);
     if (meta?.animation && entity.staticFrame === undefined) continue;
     drawSpriteEntity(ctx, entity, assets, 0, true, missingAssets, onMissingAsset);
   }
 
   return drawnTiles;
+}
+
+function drawDynamicAndLightingLayers(
+  ctx: CanvasRenderingContext2D,
+  scene: AlleySceneModel,
+  assets: LoadedAssetAtlas,
+  elapsedMs: number,
+  reducedMotion: boolean,
+  dynamicEntities: readonly SceneEntity[] | undefined,
+  missingAssets: string[],
+  onMissingAsset?: (key: string) => void,
+): number {
+  let drawnEntities = 0;
+
+  const nightEmissives: SceneEntity[] = [];
+  const showNightEmissives = scene.lightingMode === "night" || scene.lightingMode === "dusk";
+  for (const entity of scene.entities) {
+    if (entity.nightOnly) {
+      if (showNightEmissives) {
+        nightEmissives.push(entity);
+      }
+      continue;
+    }
+    if (entity.dayOnly && scene.lightingMode !== "day" && scene.lightingMode !== "dawn") continue;
+    if (entity.renderPass === "architecture") {
+      const meta = getSpriteMeta(entity.spriteId as SpriteId);
+      if (meta?.animation && entity.staticFrame === undefined) {
+        drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets, onMissingAsset);
+      }
+      drawnEntities++;
+    }
+  }
+
+  // Layer 4: Depth-sorted props, vehicles, details, characters, simulated NPCs/animals, and FX
+  const ySortedEntities =
+    dynamicEntities && dynamicEntities.length > 0
+      ? sortSceneEntities([
+          ...scene.entities.filter((e) => e.renderPass === "ySorted"),
+          ...dynamicEntities.filter((e) => e.renderPass === "ySorted"),
+        ])
+      : scene.entities.filter((e) => e.renderPass === "ySorted");
+
+  for (const entity of ySortedEntities) {
+    drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets, onMissingAsset);
+    drawnEntities++;
+  }
+
+  // Layer 5: Overhead awning valance, hanging bulb/lantern, garlands, wires, birds, and falling leaves
+  for (const entity of scene.entities) {
+    if (entity.renderPass !== "overhead") continue;
+    drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets, onMissingAsset);
+    drawnEntities++;
+  }
+  drawOverheadWires(ctx, scene.wires, scene.lightingMode === "night");
+  if (dynamicEntities) {
+    for (const entity of dynamicEntities) {
+      if (entity.renderPass !== "overhead") continue;
+      drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets, onMissingAsset);
+      drawnEntities++;
+    }
+  }
+
+  // Layer 6: Atmospheric Dawn / Day / Dusk / Night lighting pass
+  renderLightingPass(ctx, scene, elapsedMs, reducedMotion);
+
+  // Paint crisp emissive lit windows & Residence 17 study room ON TOP of dusk/nocturnal multiply grade
+  if (showNightEmissives) {
+    const emissiveAlpha = scene.lightingMode === "dusk" ? 0.72 : 1;
+    ctx.save();
+    ctx.globalAlpha = emissiveAlpha;
+    for (const entity of nightEmissives) {
+      drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets, onMissingAsset);
+      drawnEntities++;
+    }
+    ctx.restore();
+    if (scene.room17Lit) {
+      const room = scene.entities.find((e) => e.id === "arch_res17_room");
+      if (room) {
+        drawSpriteEntity(ctx, room, assets, elapsedMs, reducedMotion, missingAssets, onMissingAsset);
+      }
+    }
+  }
+
+  return drawnEntities;
 }
 
 /**
@@ -189,50 +277,16 @@ export function renderAlleyScene(
   const missingAssets: string[] = [];
 
   const drawnTiles = drawStaticBaseLayers(ctx, scene, assets, missingAssets, options.onMissingAsset);
-  let drawnEntities = 0;
-
-  const nightEmissives: SceneEntity[] = [];
-  for (const entity of scene.entities) {
-    if (entity.nightOnly) {
-      if (scene.lightingMode === "night") {
-        nightEmissives.push(entity);
-      }
-      continue;
-    }
-    if (entity.renderPass === "architecture") {
-      const meta = getSpriteMeta(entity.spriteId as SpriteId);
-      if (meta?.animation && entity.staticFrame === undefined) {
-        drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets, options.onMissingAsset);
-      }
-      drawnEntities++;
-    }
-  }
-
-  // Layer 4: Depth-sorted props, vehicles, details, characters, and FX
-  for (const entity of scene.entities) {
-    if (entity.renderPass !== "ySorted") continue;
-    drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets, options.onMissingAsset);
-    drawnEntities++;
-  }
-
-  // Layer 5: Overhead awning valance, hanging bulb/lantern, garlands, and tangled wires
-  for (const entity of scene.entities) {
-    if (entity.renderPass !== "overhead") continue;
-    drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets, options.onMissingAsset);
-    drawnEntities++;
-  }
-  drawOverheadWires(ctx, scene.wires, scene.lightingMode === "night");
-
-  // Layer 6: Atmospheric Day / Night lighting pass
-  renderLightingPass(ctx, scene, elapsedMs, reducedMotion);
-
-  // Paint crisp emissive lit windows ON TOP of nocturnal multiply grade
-  if (scene.lightingMode === "night") {
-    for (const entity of nightEmissives) {
-      drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets, options.onMissingAsset);
-      drawnEntities++;
-    }
-  }
+  const drawnEntities = drawDynamicAndLightingLayers(
+    ctx,
+    scene,
+    assets,
+    elapsedMs,
+    reducedMotion,
+    options.dynamicEntities,
+    missingAssets,
+    options.onMissingAsset,
+  );
 
   return { drawnTiles, drawnEntities, missingAssets };
 }
@@ -265,8 +319,9 @@ export class WorldRenderCache {
     assets: LoadedAssetAtlas,
     elapsedMs: number,
     reducedMotion: boolean,
+    dynamicEntities?: readonly SceneEntity[],
   ): void {
-    const key = `${scene.seed}|${scene.lightingMode}|${scene.cafeOpen ? "1" : "0"}|${assets.missing.size}`;
+    const key = `${scene.seed}|${scene.lightingMode}|${scene.cafeOpen ? "1" : "0"}|${scene.room17Lit ? "1" : "0"}|${assets.missing.size}`;
     const missingAssets: string[] = [];
 
     if (key !== this.staticKey) {
@@ -279,40 +334,15 @@ export class WorldRenderCache {
     ctx.clearRect(0, 0, SCENE_WIDTH, SCENE_HEIGHT);
     ctx.drawImage(this.staticCanvas, 0, 0);
 
-    const nightEmissives: SceneEntity[] = [];
-    for (const entity of scene.entities) {
-      if (entity.nightOnly) {
-        if (scene.lightingMode === "night") {
-          nightEmissives.push(entity);
-        }
-        continue;
-      }
-      if (entity.renderPass === "architecture") {
-        const meta = getSpriteMeta(entity.spriteId as SpriteId);
-        if (meta?.animation && entity.staticFrame === undefined) {
-          drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets);
-        }
-      }
-    }
-
-    for (const entity of scene.entities) {
-      if (entity.renderPass !== "ySorted") continue;
-      drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets);
-    }
-
-    for (const entity of scene.entities) {
-      if (entity.renderPass !== "overhead") continue;
-      drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets);
-    }
-    drawOverheadWires(ctx, scene.wires, scene.lightingMode === "night");
-
-    renderLightingPass(ctx, scene, elapsedMs, reducedMotion);
-
-    if (scene.lightingMode === "night") {
-      for (const entity of nightEmissives) {
-        drawSpriteEntity(ctx, entity, assets, elapsedMs, reducedMotion, missingAssets);
-      }
-    }
+    drawDynamicAndLightingLayers(
+      ctx,
+      scene,
+      assets,
+      elapsedMs,
+      reducedMotion,
+      dynamicEntities,
+      missingAssets,
+    );
   }
 }
 
@@ -326,20 +356,34 @@ export function blitWorldToViewport(
   viewportW: number,
   viewportH: number,
   dpr: number,
-  lightingMode: "day" | "night",
+  lightingMode: LightingMode,
+  hoveredSpot?: { x: number; y: number; width: number; height: number } | null,
 ): void {
   viewportCtx.save();
   viewportCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   viewportCtx.imageSmoothingEnabled = false;
 
-  // Harmonious ambient backdrop visible only on Fit/ultrawide framing margins
-  viewportCtx.fillStyle = lightingMode === "night" ? "#161d2e" : "#8cb4c9";
+  const skyFill =
+    lightingMode === "night"
+      ? "#161d2e"
+      : lightingMode === "dusk"
+        ? "#2b3556"
+        : lightingMode === "dawn"
+          ? "#5f7ea0"
+          : "#8cb4c9";
+  viewportCtx.fillStyle = skyFill;
   viewportCtx.fillRect(0, 0, viewportW, viewportH);
 
-  // Subtle matching lower ground band on portrait Fit mode
   const rect = computeDrawRect(camera, viewportW, viewportH, SCENE_WIDTH, SCENE_HEIGHT);
   if (rect.y + rect.height < viewportH) {
-    viewportCtx.fillStyle = lightingMode === "night" ? "#212530" : "#705d4e";
+    viewportCtx.fillStyle =
+      lightingMode === "night"
+        ? "#212530"
+        : lightingMode === "dusk"
+          ? "#3c3235"
+          : lightingMode === "dawn"
+            ? "#6e5c52"
+            : "#705d4e";
     viewportCtx.fillRect(0, rect.y + rect.height, viewportW, viewportH - (rect.y + rect.height));
   }
 
@@ -354,5 +398,16 @@ export function blitWorldToViewport(
     rect.width,
     rect.height,
   );
+
+  // Crisp subtle pixel-style highlight ring when hovering interactive noticeboard
+  if (hoveredSpot) {
+    const sx = Math.round(rect.x + hoveredSpot.x * camera.zoom);
+    const sy = Math.round(rect.y + hoveredSpot.y * camera.zoom);
+    const sw = Math.round(hoveredSpot.width * camera.zoom);
+    const sh = Math.round(hoveredSpot.height * camera.zoom);
+    viewportCtx.strokeStyle = lightingMode === "night" || lightingMode === "dusk" ? "#ffd98a" : "#f7e8c8";
+    viewportCtx.lineWidth = 2;
+    viewportCtx.strokeRect(sx - 2, sy - 2, sw + 4, sh + 4);
+  }
   viewportCtx.restore();
 }

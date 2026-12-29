@@ -1,84 +1,81 @@
-import { getSpriteMeta, type SpriteId } from "@/assets/registry";
-import type { AlleySceneModel } from "@/engine/scene-types";
+import type { AlleySceneModel, SceneEntity } from "@/engine/scene-types";
+import {
+  SIMULATION_CAPS,
+  createInitialSimulation,
+  projectSimulationEntities,
+  stepSimulation,
+} from "@/engine/simulation/simulation-engine";
+import type { SimulationState } from "@/engine/simulation/types";
 
-/**
- * Computes a compact signature string representing the exact discrete animation
- * frame of every animated entity + nocturnal light shimmer step.
- * Used to avoid unnecessary full-scene canvas redraws at 60fps.
- */
-export function computeAnimationSignature(
-  scene: AlleySceneModel,
-  elapsedMs: number,
-  reducedMotion: boolean,
-): string {
-  if (reducedMotion) {
-    return `static:${scene.seed}:${scene.lightingMode}`;
-  }
-
-  const parts: string[] = [scene.lightingMode];
-  for (const entity of scene.entities) {
-    const meta = getSpriteMeta(entity.spriteId as SpriteId);
-    if (!meta?.animation || entity.staticFrame !== undefined) continue;
-    const shifted = Math.max(0, elapsedMs + (entity.animOffsetMs ?? 0));
-    const frame = Math.floor(shifted / meta.animation.frameDurationMs) % meta.animation.frames;
-    parts.push(`${entity.id}:${frame}`);
-  }
-
-  if (scene.lightingMode === "night") {
-    const shimmer = Math.sin(elapsedMs / 900) > 0.45 ? 1 : 0;
-    parts.push(`shimmer:${shimmer}`);
-  }
-
-  return parts.join("|");
-}
-
-export interface AnimationControllerOptions {
+export interface LivingSimulationLoopOptions {
   scene: AlleySceneModel;
+  getScene?: () => AlleySceneModel;
+  initialSim?: SimulationState;
   reducedMotion: boolean;
-  onFrame: (elapsedMs: number) => void;
+  freezeClock?: boolean;
+  /** Optional minimum ms between Canvas redraws (default 33ms ~ 30fps) */
+  frameIntervalMs?: number;
+  onRender: (elapsedMs: number, dynamicEntities: SceneEntity[], sim: SimulationState) => void;
 }
 
 /**
- * Starts a lightweight requestAnimationFrame loop that:
- * - redraws ONLY when discrete animation frames change,
- * - pauses cleanly when the document tab is hidden,
- * - stops immediately when prefers-reduced-motion is active.
+ * Delta-time requestAnimationFrame loop driving the living neighborhood simulation:
+ * - Zero React state updates per frame
+ * - Bounded fixed-timestep advance via stepSimulation (MAX_DT_MS = 100ms)
+ * - Preserves live SimulationState when passed via `initialSim` (e.g. Day/Night switch)
+ * - Pauses cleanly when `document.hidden === true`
+ * - Immediately paints deterministic frame and halts when `reducedMotion` or `freezeClock` is enabled
  */
-export function startAlleyAnimationLoop(options: AnimationControllerOptions): () => void {
-  const { scene, reducedMotion, onFrame } = options;
+export function startLivingSimulationLoop(options: LivingSimulationLoopOptions): () => void {
+  const {
+    scene,
+    getScene = () => scene,
+    initialSim,
+    reducedMotion,
+    freezeClock = false,
+    frameIntervalMs = 33,
+    onRender,
+  } = options;
 
-  // Always paint the initial crisp static frame
-  onFrame(0);
-  if (reducedMotion) {
+  const sim = initialSim ?? createInitialSimulation(scene);
+  onRender(sim.elapsedMs, projectSimulationEntities(sim), sim);
+
+  if (reducedMotion || freezeClock) {
     return () => {};
   }
 
   let rafId = 0;
-  let lastSignature = computeAnimationSignature(scene, 0, false);
-  const startTime = performance.now();
   let stopped = false;
+  let lastNow = performance.now();
+  let accumulatorMs = 0;
 
   const tick = (now: number): void => {
     if (stopped) return;
-    if (!document.hidden) {
-      const elapsed = now - startTime;
-      const sig = computeAnimationSignature(scene, elapsed, false);
-      if (sig !== lastSignature) {
-        lastSignature = sig;
-        onFrame(elapsed);
-      }
+    if (document.hidden) {
+      lastNow = now;
+      rafId = window.requestAnimationFrame(tick);
+      return;
     }
+
+    const rawDt = now - lastNow;
+    lastNow = now;
+    const clampedDt = Math.max(0, Math.min(rawDt, SIMULATION_CAPS.MAX_DT_MS));
+    stepSimulation(sim, clampedDt, getScene());
+
+    accumulatorMs += clampedDt;
+    if (accumulatorMs >= frameIntervalMs) {
+      accumulatorMs = accumulatorMs % frameIntervalMs;
+      onRender(sim.elapsedMs, projectSimulationEntities(sim), sim);
+    }
+
     rafId = window.requestAnimationFrame(tick);
   };
 
   const handleVisibility = (): void => {
     if (!document.hidden && !stopped) {
-      const elapsed = performance.now() - startTime;
-      const sig = computeAnimationSignature(scene, elapsed, false);
-      if (sig !== lastSignature) {
-        lastSignature = sig;
-        onFrame(elapsed);
-      }
+      lastNow = performance.now();
+      accumulatorMs = 0;
+      onRender(sim.elapsedMs, projectSimulationEntities(sim), sim);
     }
   };
 

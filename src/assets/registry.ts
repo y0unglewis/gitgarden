@@ -62,8 +62,8 @@ export const ASSET_SHEETS: Record<SheetId, AssetSheetMeta> = {
     url: "/assets/alley-v1/neighborhood-buildings-sheet.png",
     fileName: "neighborhood-buildings-sheet.png",
     width: 1024,
-    height: 448,
-    description: "Six distinct 3/4 Vietnamese townhouses, grocery, repair shop, and receding Hẻm 18 side alley",
+    height: 480,
+    description: "Komorebi bookshop, grocery, Residence No. 17, repair shop, Hẻm 18, and HCMUTE landmark",
   },
   neighborhoodProps: {
     id: "neighborhoodProps",
@@ -72,6 +72,30 @@ export const ASSET_SHEETS: Record<SheetId, AssetSheetMeta> = {
     width: 256,
     height: 160,
     description: "Bánh mì cart, beverage crates, baskets, mechanic tools, dog, wall fan, antenna, vendor, mechanic",
+  },
+  personalLandmarks: {
+    id: "personalLandmarks",
+    url: "/assets/alley-v1/personal-landmarks-sheet.png",
+    fileName: "personal-landmarks-sheet.png",
+    width: 320,
+    height: 224,
+    description: "Komorebi tree & bench, seal café mascot, noticeboard, HCMUTE flagpole, campus board, students, micro-details",
+  },
+  livingActors: {
+    id: "livingActors",
+    url: "/assets/alley-v1/living-actors-sheet.png",
+    fileName: "living-actors-sheet.png",
+    width: 512,
+    height: 320,
+    description: "Animated walking NPCs, storefront workers, seated readers/drinkers, crouching mechanic, and road traffic riders",
+  },
+  animals: {
+    id: "animals",
+    url: "/assets/alley-v1/animals-sheet.png",
+    fileName: "animals-sheet.png",
+    width: 256,
+    height: 128,
+    description: "Independent neighborhood cats, golden dog, perched/flying birds, and falling leaf particles",
   },
 };
 
@@ -316,34 +340,264 @@ export const SPRITE_REGISTRY = {
     footprint: { w: 12, h: 7, offsetX: -6, offsetY: -6 },
   },
 
-  // Phase 1.1 Neighborhood Expansion Buildings
-  bldg_residence_left: {
-    id: "bldg_residence_left", sheet: "neighborhoodBuildings", x: 0, y: 0, w: 124, h: 200, anchorX: 0, anchorY: 200,
-    description: "Tall 3-story ochre residence with terracotta roof, balcony laundry, and bougainvillea",
+  // Phase 1.2 Personal Landmarks & Neighborhood Buildings
+  bldg_komorebi: {
+    id: "bldg_komorebi", sheet: "neighborhoodBuildings", x: 0, y: 22, w: 118, h: 178, anchorX: 0, anchorY: 178,
+    description: "Japanese-inspired secondhand bookshop (木漏れ日 / Komorebi) with indigo noren and bookcases",
   },
   bldg_tap_hoa: {
-    id: "bldg_tap_hoa", sheet: "neighborhoodBuildings", x: 136, y: 28, w: 148, h: 172, anchorX: 0, anchorY: 172,
+    id: "bldg_tap_hoa", sheet: "neighborhoodBuildings", x: 128, y: 28, w: 134, h: 172, anchorX: 0, anchorY: 172,
     description: "Dusty-blue 2-story neighborhood grocery (TẠP HÓA) with awning and stocked shelves",
   },
-  bldg_infill_banhmi: {
-    id: "bldg_infill_banhmi", sheet: "neighborhoodBuildings", x: 296, y: 12, w: 72, h: 188, anchorX: 0, anchorY: 188,
-    description: "Narrow peach-terracotta residential infill townhouse",
+  bldg_residence_17: {
+    id: "bldg_residence_17", sheet: "neighborhoodBuildings", x: 272, y: 8, w: 92, h: 192, anchorX: 0, anchorY: 192,
+    description: "Residence No. 17 peach-terracotta townhouse with panoramic upstairs study window",
+  },
+  res17_room_unlit: {
+    id: "res17_room_unlit", sheet: "neighborhoodBuildings", x: 272, y: 220, w: 54, h: 42, anchorX: 0, anchorY: 0,
+    description: "Residence No. 17 unlit study room interior",
+  },
+  res17_room_lit: {
+    id: "res17_room_lit", sheet: "neighborhoodBuildings", x: 334, y: 220, w: 54, h: 42, anchorX: 0, anchorY: 0,
+    description: "Residence No. 17 warmly lit study room interior",
+  },
+  komorebi_interior_lit: {
+    id: "komorebi_interior_lit", sheet: "neighborhoodBuildings", x: 400, y: 220, w: 94, h: 66, anchorX: 0, anchorY: 0,
+    description: "Warm interior night glow overlay for Komorebi Bookshop",
   },
   bldg_sua_xe: {
-    id: "bldg_sua_xe", sheet: "neighborhoodBuildings", x: 380, y: 38, w: 134, h: 162, anchorX: 0, anchorY: 162,
+    id: "bldg_sua_xe", sheet: "neighborhoodBuildings", x: 376, y: 38, w: 118, h: 162, anchorX: 0, anchorY: 162,
     description: "Sage-mint motorbike repair shop (SỬA XE) with shaded right side wall facing Hẻm 18",
   },
   side_alley_receding: {
-    id: "side_alley_receding", sheet: "neighborhoodBuildings", x: 528, y: 56, w: 76, h: 144, anchorX: 0, anchorY: 144,
+    id: "side_alley_receding", sheet: "neighborhoodBuildings", x: 504, y: 56, w: 68, h: 144, anchorX: 0, anchorY: 144,
     description: "Three-quarter perspective receding side alley (Hẻm 18)",
   },
-  bldg_corner_right: {
-    id: "bldg_corner_right", sheet: "neighborhoodBuildings", x: 620, y: 0, w: 124, h: 204, anchorX: 0, anchorY: 204,
-    description: "Tall 3-story butter-cream corner residence with shaded side wall and HẺM 18 sign",
+  bldg_hcmute_campus: {
+    id: "bldg_hcmute_campus", sheet: "neighborhoodBuildings", x: 584, y: 0, w: 238, h: 228, anchorX: 0, anchorY: 228,
+    description: "HCMUTE landmark with turquoise glass central building, white columns, entrance gate, security booth, trees, and parking",
   },
-  bldg_edge_right: {
-    id: "bldg_edge_right", sheet: "neighborhoodBuildings", x: 760, y: 26, w: 98, h: 174, anchorX: 0, anchorY: 174,
-    description: "Soft sage-grey edge townhouse with rolling metal shutter and drainpipe",
+  hcmute_lit_windows: {
+    id: "hcmute_lit_windows", sheet: "neighborhoodBuildings", x: 584, y: 240, w: 182, h: 108, anchorX: 0, anchorY: 0,
+    description: "Night-mode emissive lit glass bays for HCMUTE central building",
+  },
+
+  // Phase 1.2 Personal Landmarks & Cultural Props
+  komorebi_tree: {
+    id: "komorebi_tree", sheet: "personalLandmarks", x: 0, y: 0, w: 46, h: 68, anchorX: 23, anchorY: 64,
+    footprint: { w: 14, h: 6, offsetX: -7, offsetY: -5 },
+  },
+  komorebi_dapple: {
+    id: "komorebi_dapple", sheet: "personalLandmarks", x: 52, y: 0, w: 76, h: 28, anchorX: 0, anchorY: 0,
+  },
+  seal_cafe_sign: {
+    id: "seal_cafe_sign", sheet: "personalLandmarks", x: 136, y: 0, w: 24, h: 28, anchorX: 12, anchorY: 26,
+    footprint: { w: 18, h: 8, offsetX: -9, offsetY: -7 },
+  },
+  seal_cafe_emblem: {
+    id: "seal_cafe_emblem", sheet: "personalLandmarks", x: 168, y: 0, w: 18, h: 16, anchorX: 9, anchorY: 8,
+  },
+  noticeboard_hem: {
+    id: "noticeboard_hem", sheet: "personalLandmarks", x: 194, y: 0, w: 28, h: 30, anchorX: 14, anchorY: 28,
+    footprint: { w: 22, h: 8, offsetX: -11, offsetY: -7 },
+  },
+  hcmute_flag: {
+    id: "hcmute_flag", sheet: "personalLandmarks", x: 230, y: 0, w: 16, h: 48, anchorX: 3, anchorY: 46,
+    animation: { frames: 2, frameDurationMs: 650, frameStrideX: 16, frameStrideY: 0 },
+  },
+  bike_rack: {
+    id: "bike_rack", sheet: "personalLandmarks", x: 270, y: 0, w: 34, h: 16, anchorX: 17, anchorY: 14,
+    footprint: { w: 30, h: 7, offsetX: -15, offsetY: -6 },
+  },
+  public_phone_booth: {
+    id: "public_phone_booth", sheet: "personalLandmarks", x: 52, y: 34, w: 22, h: 36, anchorX: 11, anchorY: 34,
+    footprint: { w: 18, h: 8, offsetX: -9, offsetY: -7 },
+  },
+  wire_bird: {
+    id: "wire_bird", sheet: "personalLandmarks", x: 82, y: 36, w: 10, h: 10, anchorX: 5, anchorY: 8,
+    animation: { frames: 2, frameDurationMs: 1400, frameStrideX: 10, frameStrideY: 0 },
+  },
+  balcony_laundry: {
+    id: "balcony_laundry", sheet: "personalLandmarks", x: 110, y: 36, w: 46, h: 16, anchorX: 0, anchorY: 0,
+    animation: { frames: 2, frameDurationMs: 1600, frameStrideX: 0, frameStrideY: 16 },
+  },
+  wall_clock: {
+    id: "wall_clock", sheet: "personalLandmarks", x: 168, y: 24, w: 10, h: 10, anchorX: 5, anchorY: 5,
+  },
+  student_backpack: {
+    id: "student_backpack", sheet: "personalLandmarks", x: 168, y: 42, w: 12, h: 14, anchorX: 6, anchorY: 12,
+  },
+  cafe_menu_board: {
+    id: "cafe_menu_board", sheet: "personalLandmarks", x: 194, y: 38, w: 18, h: 22, anchorX: 9, anchorY: 20,
+    footprint: { w: 14, h: 6, offsetX: -7, offsetY: -5 },
+  },
+  char_student_a: {
+    id: "char_student_a", sheet: "personalLandmarks", x: 0, y: 88, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 2, frameDurationMs: 1000, frameStrideX: 18, frameStrideY: 0 },
+    footprint: { w: 12, h: 6, offsetX: -6, offsetY: -5 },
+  },
+  char_student_b: {
+    id: "char_student_b", sheet: "personalLandmarks", x: 44, y: 88, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 2, frameDurationMs: 1080, frameStrideX: 18, frameStrideY: 0 },
+    footprint: { w: 12, h: 6, offsetX: -6, offsetY: -5 },
+  },
+
+  // Phase 1.3 Personal Landmarks & Micro-Details
+  komorebi_bench: {
+    id: "komorebi_bench", sheet: "personalLandmarks", x: 0, y: 132, w: 34, h: 16, anchorX: 17, anchorY: 14,
+    footprint: { w: 30, h: 7, offsetX: -15, offsetY: -6 },
+  },
+  wind_chime: {
+    id: "wind_chime", sheet: "personalLandmarks", x: 44, y: 132, w: 10, h: 16, anchorX: 5, anchorY: 0,
+    animation: { frames: 2, frameDurationMs: 850, frameStrideX: 10, frameStrideY: 0 },
+  },
+  ceiling_fan: {
+    id: "ceiling_fan", sheet: "personalLandmarks", x: 72, y: 132, w: 24, h: 10, anchorX: 12, anchorY: 0,
+    animation: { frames: 2, frameDurationMs: 170, frameStrideX: 24, frameStrideY: 0 },
+  },
+  hcmute_noticeboard: {
+    id: "hcmute_noticeboard", sheet: "personalLandmarks", x: 132, y: 132, w: 22, h: 22, anchorX: 11, anchorY: 21,
+    footprint: { w: 18, h: 6, offsetX: -9, offsetY: -5 },
+  },
+  recycling_bin: {
+    id: "recycling_bin", sheet: "personalLandmarks", x: 164, y: 132, w: 14, h: 18, anchorX: 7, anchorY: 17,
+    footprint: { w: 10, h: 6, offsetX: -5, offsetY: -5 },
+  },
+  motorbike_helmet: { id: "motorbike_helmet", sheet: "personalLandmarks", x: 188, y: 132, w: 10, h: 10, anchorX: 5, anchorY: 9 },
+  newspaper_stack: {
+    id: "newspaper_stack", sheet: "personalLandmarks", x: 206, y: 132, w: 14, h: 12, anchorX: 7, anchorY: 11,
+    footprint: { w: 12, h: 6, offsetX: -6, offsetY: -5 },
+  },
+  delivery_box: {
+    id: "delivery_box", sheet: "personalLandmarks", x: 228, y: 132, w: 16, h: 14, anchorX: 8, anchorY: 13,
+    footprint: { w: 14, h: 6, offsetX: -7, offsetY: -5 },
+  },
+  utility_meter: { id: "utility_meter", sheet: "personalLandmarks", x: 254, y: 132, w: 10, h: 14, anchorX: 5, anchorY: 7 },
+  tea_glass: { id: "tea_glass", sheet: "personalLandmarks", x: 272, y: 132, w: 8, h: 10, anchorX: 4, anchorY: 9 },
+  iced_coffee_seal: { id: "iced_coffee_seal", sheet: "personalLandmarks", x: 288, y: 132, w: 8, h: 10, anchorX: 4, anchorY: 9 },
+
+  // Phase 1.3 Living Actors (4-frame walking cycles)
+  npc_student_a_walk: {
+    id: "npc_student_a_walk", sheet: "livingActors", x: 0, y: 0, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 4, frameDurationMs: 190, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_student_b_walk: {
+    id: "npc_student_b_walk", sheet: "livingActors", x: 80, y: 0, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 4, frameDurationMs: 195, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_pedestrian_a_walk: {
+    id: "npc_pedestrian_a_walk", sheet: "livingActors", x: 160, y: 0, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 4, frameDurationMs: 210, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_pedestrian_b_walk: {
+    id: "npc_pedestrian_b_walk", sheet: "livingActors", x: 240, y: 0, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 4, frameDurationMs: 205, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_shopper_bag_walk: {
+    id: "npc_shopper_bag_walk", sheet: "livingActors", x: 320, y: 0, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 4, frameDurationMs: 215, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_coffee_cust_walk: {
+    id: "npc_coffee_cust_walk", sheet: "livingActors", x: 400, y: 0, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 4, frameDurationMs: 205, frameStrideX: 18, frameStrideY: 0 },
+  },
+
+  // Phase 1.3 Storefront Action & Idle Actors
+  npc_student_a_idle: {
+    id: "npc_student_a_idle", sheet: "livingActors", x: 0, y: 40, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 2, frameDurationMs: 1100, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_student_b_idle: {
+    id: "npc_student_b_idle", sheet: "livingActors", x: 44, y: 40, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 2, frameDurationMs: 1150, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_barista_work: {
+    id: "npc_barista_work", sheet: "livingActors", x: 88, y: 40, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 2, frameDurationMs: 780, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_banhmi_vendor_work: {
+    id: "npc_banhmi_vendor_work", sheet: "livingActors", x: 132, y: 40, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 2, frameDurationMs: 700, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_grocery_owner_idle: {
+    id: "npc_grocery_owner_idle", sheet: "livingActors", x: 176, y: 40, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 2, frameDurationMs: 1200, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_bookstore_owner_idle: {
+    id: "npc_bookstore_owner_idle", sheet: "livingActors", x: 220, y: 40, w: 18, h: 32, anchorX: 9, anchorY: 31,
+    animation: { frames: 2, frameDurationMs: 1350, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_coffee_cust_drink: {
+    id: "npc_coffee_cust_drink", sheet: "livingActors", x: 0, y: 80, w: 18, h: 28, anchorX: 9, anchorY: 27,
+    animation: { frames: 2, frameDurationMs: 1400, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_reader_sit: {
+    id: "npc_reader_sit", sheet: "livingActors", x: 44, y: 80, w: 18, h: 28, anchorX: 9, anchorY: 27,
+    animation: { frames: 2, frameDurationMs: 1800, frameStrideX: 18, frameStrideY: 0 },
+  },
+  npc_mechanic_work: {
+    id: "npc_mechanic_work", sheet: "livingActors", x: 88, y: 80, w: 20, h: 28, anchorX: 10, anchorY: 27,
+    animation: { frames: 2, frameDurationMs: 650, frameStrideX: 20, frameStrideY: 0 },
+  },
+
+  // Phase 1.3 Directional Road Traffic Riders
+  traffic_motorbike_a: {
+    id: "traffic_motorbike_a", sheet: "livingActors", x: 0, y: 120, w: 42, h: 32, anchorX: 21, anchorY: 30,
+    animation: { frames: 2, frameDurationMs: 140, frameStrideX: 42, frameStrideY: 0 },
+  },
+  traffic_motorbike_b: {
+    id: "traffic_motorbike_b", sheet: "livingActors", x: 96, y: 120, w: 42, h: 32, anchorX: 21, anchorY: 30,
+    animation: { frames: 2, frameDurationMs: 140, frameStrideX: 42, frameStrideY: 0 },
+  },
+  traffic_delivery_rider: {
+    id: "traffic_delivery_rider", sheet: "livingActors", x: 192, y: 120, w: 44, h: 32, anchorX: 22, anchorY: 30,
+    animation: { frames: 2, frameDurationMs: 140, frameStrideX: 44, frameStrideY: 0 },
+  },
+  traffic_cyclist: {
+    id: "traffic_cyclist", sheet: "livingActors", x: 296, y: 120, w: 38, h: 32, anchorX: 19, anchorY: 30,
+    animation: { frames: 2, frameDurationMs: 180, frameStrideX: 38, frameStrideY: 0 },
+  },
+
+  // Phase 1.3 Independent Animals & Ambient Falling Leaf
+  animal_cat_walk: {
+    id: "animal_cat_walk", sheet: "animals", x: 0, y: 0, w: 18, h: 14, anchorX: 9, anchorY: 13,
+    animation: { frames: 2, frameDurationMs: 240, frameStrideX: 18, frameStrideY: 0 },
+  },
+  animal_cat_sit: {
+    id: "animal_cat_sit", sheet: "animals", x: 44, y: 0, w: 18, h: 14, anchorX: 9, anchorY: 13,
+    animation: { frames: 2, frameDurationMs: 750, frameStrideX: 18, frameStrideY: 0 },
+  },
+  animal_cat_sleep: {
+    id: "animal_cat_sleep", sheet: "animals", x: 88, y: 0, w: 18, h: 14, anchorX: 9, anchorY: 13,
+    animation: { frames: 2, frameDurationMs: 1500, frameStrideX: 18, frameStrideY: 0 },
+  },
+  animal_cat_stretch: {
+    id: "animal_cat_stretch", sheet: "animals", x: 132, y: 0, w: 18, h: 14, anchorX: 9, anchorY: 13,
+    animation: { frames: 2, frameDurationMs: 650, frameStrideX: 18, frameStrideY: 0 },
+  },
+  animal_dog_walk: {
+    id: "animal_dog_walk", sheet: "animals", x: 0, y: 28, w: 22, h: 16, anchorX: 11, anchorY: 15,
+    animation: { frames: 2, frameDurationMs: 280, frameStrideX: 22, frameStrideY: 0 },
+  },
+  animal_dog_sit: {
+    id: "animal_dog_sit", sheet: "animals", x: 52, y: 28, w: 22, h: 16, anchorX: 11, anchorY: 15,
+    animation: { frames: 2, frameDurationMs: 700, frameStrideX: 22, frameStrideY: 0 },
+  },
+  animal_dog_lie: {
+    id: "animal_dog_lie", sheet: "animals", x: 104, y: 28, w: 22, h: 16, anchorX: 11, anchorY: 15,
+    animation: { frames: 2, frameDurationMs: 1600, frameStrideX: 22, frameStrideY: 0 },
+  },
+  animal_bird_perch: {
+    id: "animal_bird_perch", sheet: "animals", x: 0, y: 60, w: 12, h: 10, anchorX: 6, anchorY: 9,
+    animation: { frames: 2, frameDurationMs: 1200, frameStrideX: 12, frameStrideY: 0 },
+  },
+  animal_bird_fly: {
+    id: "animal_bird_fly", sheet: "animals", x: 32, y: 60, w: 12, h: 10, anchorX: 6, anchorY: 9,
+    animation: { frames: 2, frameDurationMs: 160, frameStrideX: 12, frameStrideY: 0 },
+  },
+  fx_falling_leaf: {
+    id: "fx_falling_leaf", sheet: "animals", x: 64, y: 60, w: 6, h: 6, anchorX: 3, anchorY: 3,
+    animation: { frames: 2, frameDurationMs: 420, frameStrideX: 6, frameStrideY: 0 },
   },
 
   // Phase 1.1 Neighborhood Expansion Props & Characters

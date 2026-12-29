@@ -18,12 +18,12 @@ export interface GroundTilePlacement {
 
 /**
  * Generates a deterministic 30x6 seamless ground tilemap aligned strictly to 32x32.
- *  - Row 0 (y=348..380): Building base sidewalk, doorway thresholds, side-alley mouth
+ *  - Row 0 (y=348..380): Building thresholds, Hẻm 18 mouth (cols 20..22), HCMUTE student pathway (cols 25..27)
  *  - Row 1 (y=380..412): Wide neighborhood sidewalk (`vỉa hè`)
  *  - Row 2 (y=412..444): Granite curb edge + storm drain inlets
- *  - Row 3 (y=444..476): Upper concrete street lane (manholes, drains, stains, puddles)
- *  - Row 4 (y=476..508): Lower concrete street lane (pedestrian corridor)
- *  - Row 5 (y=508..540): Opposite foreground curb framing the neighborhood
+ *  - Row 3 (y=444..476): Upper concrete street lane (parked curb vehicles)
+ *  - Row 4 (y=476..508): Lower concrete street lane (westbound & eastbound traffic)
+ *  - Row 5 (y=508..540): Opposite foreground curb framing the world
  */
 export function buildGroundTilemap(rng: DeterministicRng): GroundTilePlacement[] {
   const tiles: GroundTilePlacement[] = [];
@@ -33,39 +33,44 @@ export function buildGroundTilemap(rng: DeterministicRng): GroundTilePlacement[]
       let tileId: TileId = "concrete_a";
 
       if (row === 0) {
-        // Side-alley concrete mouth transition (x = 670..746 -> cols 21..22)
-        if (col === 21 || col === 22) {
-          tileId = "concrete_b";
+        if (col === 20 || col === 21 || col === 22) {
+          tileId = "concrete_b"; // Hẻm 18 side alley concrete transition
+        } else if (col === 25 || col === 26) {
+          tileId = "paver_accent"; // HCMUTE stone student entrance pathway
+        } else if (col === 28 || col === 29) {
+          tileId = "concrete_a"; // Campus bike/motorbike parking bay
         } else if (
           col === 1 ||
           col === 2 ||
           col === 5 ||
           col === 6 ||
+          col === 9 ||
           col === 12 ||
           col === 13 ||
           col === 14 ||
-          col === 18 ||
-          col === 19 ||
-          col === 25
+          col === 17 ||
+          col === 18
         ) {
           tileId = "doorway_threshold";
-        } else if (rng.next() < 0.18) {
+        } else if (rng.next() < 0.16) {
           tileId = "sidewalk_moss_crack";
         } else {
           tileId = rng.next() < 0.55 ? "sidewalk_wall_shadow" : "sidewalk_weathered";
         }
       } else if (row === 1) {
-        if (col === 21 || col === 22) {
+        if (col === 20 || col === 21 || col === 22) {
           tileId = "concrete_a";
+        } else if (col === 25 || col === 26) {
+          tileId = "paver_accent";
         } else if (col === 4 || col === 17 || col === 27) {
           tileId = "sidewalk_moss_crack";
         } else {
           tileId = rng.next() < 0.5 ? "sidewalk_clean" : "sidewalk_weathered";
         }
       } else if (row === 2) {
-        if (col === 10 || col === 26) {
+        if (col === 10 || col === 24) {
           tileId = "curb_drain_notch";
-        } else if (col === 0 || col === 7 || col === 20 || col === 29) {
+        } else if (col === 0 || col === 7 || col === 19 || col === 29) {
           tileId = "curb_moss";
         } else {
           tileId = "curb_normal";
@@ -73,9 +78,9 @@ export function buildGroundTilemap(rng: DeterministicRng): GroundTilePlacement[]
       } else if (row === 3) {
         if (col === 5 || col === 21) {
           tileId = "concrete_manhole";
-        } else if (col === 10 || col === 26) {
+        } else if (col === 10 || col === 24) {
           tileId = "concrete_drain_grate";
-        } else if (col === 15 || col === 24) {
+        } else if (col === 15 || col === 26) {
           tileId = "wet_puddle_concrete";
         } else if (col === 8 || col === 19) {
           tileId = "concrete_damp_stain";
@@ -114,7 +119,6 @@ export function buildGroundTilemap(rng: DeterministicRng): GroundTilePlacement[]
           tileId = rng.pick(pool);
         }
       } else {
-        // Row 5: Opposite foreground curb framing the lower world edge
         if (col === 3 || col === 14 || col === 23) {
           tileId = "fg_curb_cracked";
         } else if (col === 6 || col === 18 || col === 27) {

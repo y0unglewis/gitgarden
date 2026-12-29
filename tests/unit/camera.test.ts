@@ -7,8 +7,11 @@ import {
   computeFitZoom,
   createDefaultCamera,
   createFitCamera,
+  hitTestInteractiveSpots,
   panCamera,
+  screenToWorld,
   stepZoomCamera,
+  worldToScreen,
   WORLD_MAX_ZOOM,
 } from "@/renderer/camera";
 
@@ -19,6 +22,17 @@ describe("Independent camera system", () => {
     const rect = computeDrawRect(cam, 1920, 1080, SCENE_WIDTH, SCENE_HEIGHT);
     expect(rect.width).toBe(1920);
     expect(rect.height).toBe(1080);
+  });
+
+  it("keeps all 7 landmarks unclipped on 1280x800 and fills portrait tablet 768x1024 without vertical gaps", () => {
+    const desktop = createDefaultCamera(1280, 800, SCENE_WIDTH, SCENE_HEIGHT);
+    const deskRect = computeDrawRect(desktop, 1280, 800, SCENE_WIDTH, SCENE_HEIGHT);
+    expect(deskRect.x).toBeGreaterThanOrEqual(0);
+    expect(deskRect.x + deskRect.width).toBeLessThanOrEqual(1280);
+
+    const tablet = createDefaultCamera(768, 1024, SCENE_WIDTH, SCENE_HEIGHT);
+    const tabRect = computeDrawRect(tablet, 768, 1024, SCENE_WIDTH, SCENE_HEIGHT);
+    expect(tabRect.height).toBeGreaterThanOrEqual(1024);
   });
 
   it("preserves aspect ratio with zero distortion on ultrawide and portrait displays", () => {
@@ -75,5 +89,29 @@ describe("Independent camera system", () => {
     const pannedFarRight = panCamera(cam, -9999, -9999, 960, 540, SCENE_WIDTH, SCENE_HEIGHT);
     expect(pannedFarRight.centerX).toBe(SCENE_WIDTH - 240);
     expect(pannedFarRight.centerY).toBe(SCENE_HEIGHT - 135);
+  });
+
+  it("maps screen/world coordinates and hit-tests noticeboard accurately across zoom levels", () => {
+    const spot = { id: "noticeboard", x: 328, y: 346, width: 28, height: 30 };
+    const cases: Array<[number, number, number, number, number]> = [
+      [1366, 768, 1.42, 480, 270],
+      [1920, 1080, 2, 480, 270],
+      [1366, 768, 3, 350, 360],
+      [375, 812, 1.38, 448, 340],
+    ];
+
+    for (const [vw, vh, zoom, cx, cy] of cases) {
+      const cam = clampCamera({ zoom, centerX: cx, centerY: cy, isFitMode: false }, vw, vh, SCENE_WIDTH, SCENE_HEIGHT);
+      const screen = worldToScreen(spot.x + 14, spot.y + 15, cam, vw, vh, SCENE_WIDTH, SCENE_HEIGHT);
+      const roundTrip = screenToWorld(screen.x, screen.y, cam, vw, vh, SCENE_WIDTH, SCENE_HEIGHT);
+      expect(roundTrip.x).toBeCloseTo(spot.x + 14, 1);
+      expect(roundTrip.y).toBeCloseTo(spot.y + 15, 1);
+
+      const hit = hitTestInteractiveSpots(screen.x, screen.y, [spot], cam, vw, vh, SCENE_WIDTH, SCENE_HEIGHT);
+      expect(hit?.id).toBe("noticeboard");
+
+      const miss = hitTestInteractiveSpots(screen.x + 250, screen.y - 250, [spot], cam, vw, vh, SCENE_WIDTH, SCENE_HEIGHT);
+      expect(miss).toBeNull();
+    }
   });
 });

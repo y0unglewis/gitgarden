@@ -1,0 +1,45 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+}
+
+.pixel-canvas {
+  image-rendering: -moz-crisp-edges;
+  image-rendering: -webkit-crisp-edges;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  touch-action: none;
+}
+
+.hud-day {
+  background-color: rgba(247, 240, 227, 0.88);
+  border-color: rgba(164, 134, 98, 0.55);
+  color: #241b15;
+  box-shadow: 0 6px 20px rgba(36, 27, 21, 0.16);
+  backdrop-filter: blur(8px);
+}
+
+.hud-night {
+  background-color: rgba(22, 28, 42, 0.86);
+  border-color: rgba(112, 130, 166, 0.35);
+  color: #ece4d5;
+  box-shadow: 0 8px 24px rgba(5, 8, 16, 0.5);
+  backdrop-filter: blur(8px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud-day,
+  .hud-night {
+    transition: none !important;
+  }
+}

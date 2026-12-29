@@ -1,0 +1,266 @@
+/**
+ * Independent, pure camera system for the expanded 960x540 GitHẻm world.
+ * Zero DOM/React dependencies — deterministic and unit-testable.
+ */
+export interface CameraState {
+  zoom: number;
+  centerX: number;
+  centerY: number;
+  isFitMode: boolean;
+}
+
+export interface DrawRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export const WORLD_MAX_ZOOM = 4;
+export const DEFAULT_CAFE_FOCUS_X = 448;
+export const DEFAULT_CAFE_FOCUS_Y = 340;
+
+const ZOOM_STOPS = [1, 1.5, 2, 3, 4] as const;
+
+export function computeFitZoom(
+  viewportW: number,
+  viewportH: number,
+  worldW: number,
+  worldH: number,
+): number {
+  const safeW = Math.max(1, viewportW);
+  const safeH = Math.max(1, viewportH);
+  return Math.min(safeW / worldW, safeH / worldH);
+}
+
+/**
+ * Returns a full-world fit camera centered on the entire neighborhood.
+ */
+export function createFitCamera(
+  viewportW: number,
+  viewportH: number,
+  worldW: number,
+  worldH: number,
+): CameraState {
+  return clampCamera(
+    {
+      zoom: computeFitZoom(viewportW, viewportH, worldW, worldH),
+      centerX: worldW / 2,
+      centerY: worldH / 2,
+      isFitMode: true,
+    },
+    viewportW,
+    viewportH,
+    worldW,
+    worldH,
+  );
+}
+
+/**
+ * Creates the intentional default camera framing keeping Cà Phê Hẻm visible
+ * and filling the viewport richly without distorting pixel aspect ratio.
+ */
+export function createDefaultCamera(
+  viewportW: number,
+  viewportH: number,
+  worldW: number,
+  worldH: number,
+): CameraState {
+  const safeW = Math.max(1, viewportW);
+  const safeH = Math.max(1, viewportH);
+  const aspect = safeW / safeH;
+  const fitZoom = computeFitZoom(safeW, safeH, worldW, worldH);
+  const heightFillZoom = safeH / worldH;
+  const widthFillZoom = safeW / worldW;
+
+  let targetZoom = fitZoom;
+
+  if (aspect >= 1.35 && aspect <= 1.95) {
+    // Standard desktop / laptop (1920x1080 -> exact 2x integer zoom; 1366x768 -> crisp fill)
+    const exactInt = Math.floor(heightFillZoom);
+    if (Math.abs(exactInt * worldW - safeW) <= 4 && Math.abs(exactInt * worldH - safeH) <= 4) {
+      targetZoom = exactInt;
+    } else {
+      targetZoom = Math.max(widthFillZoom, heightFillZoom);
+    }
+  } else if (aspect > 1.95) {
+    // Ultrawide (e.g. 2560x1080): crisp centered integer zoom when possible, avoiding cropped vertical framing
+    const intFit = Math.floor(heightFillZoom);
+    targetZoom = intFit >= 1 ? intFit : heightFillZoom;
+  } else if (safeW >= 900) {
+    // Tablet landscape (e.g. 1024x768)
+    targetZoom = Math.min(2, Math.max(fitZoom, heightFillZoom));
+  } else {
+    // Portrait tablet & mobile (e.g. 768x1024, 375x812): show immersive street slice centered on café
+    targetZoom = Math.max(fitZoom, Math.min(1.5, heightFillZoom * 0.92));
+  }
+
+  return clampCamera(
+    {
+      zoom: targetZoom,
+      centerX: DEFAULT_CAFE_FOCUS_X,
+      centerY: aspect < 1.35 ? DEFAULT_CAFE_FOCUS_Y : worldH / 2,
+      isFitMode: Math.abs(targetZoom - fitZoom) < 0.005,
+    },
+    safeW,
+    safeH,
+    worldW,
+    worldH,
+  );
+}
+
+/**
+ * Clamps zoom to [fitZoom, WORLD_MAX_ZOOM] and prevents panning into empty space outside world bounds.
+ */
+export function clampCamera(
+  camera: CameraState,
+  viewportW: number,
+  viewportH: number,
+  worldW: number,
+  worldH: number,
+): CameraState {
+  const safeW = Math.max(1, viewportW);
+  const safeH = Math.max(1, viewportH);
+  const fitZoom = computeFitZoom(safeW, safeH, worldW, worldH);
+  const zoom = Math.max(fitZoom, Math.min(WORLD_MAX_ZOOM, camera.zoom));
+
+  const visibleWorldW = safeW / zoom;
+  const visibleWorldH = safeH / zoom;
+
+  let centerX = camera.centerX;
+  let centerY = camera.centerY;
+
+  if (visibleWorldW >= worldW) {
+    centerX = worldW / 2;
+  } else {
+    const halfW = visibleWorldW / 2;
+    centerX = Math.max(halfW, Math.min(worldW - halfW, centerX));
+  }
+
+  if (visibleWorldH >= worldH) {
+    centerY = worldH / 2;
+  } else {
+    const halfH = visibleWorldH / 2;
+    centerY = Math.max(halfH, Math.min(worldH - halfH, centerY));
+  }
+
+  return {
+    zoom,
+    centerX,
+    centerY,
+    isFitMode: Math.abs(zoom - fitZoom) < 0.005,
+  };
+}
+
+export function panCamera(
+  camera: CameraState,
+  deltaScreenX: number,
+  deltaScreenY: number,
+  viewportW: number,
+  viewportH: number,
+  worldW: number,
+  worldH: number,
+): CameraState {
+  const zoom = Math.max(0.1, camera.zoom);
+  return clampCamera(
+    {
+      ...camera,
+      centerX: camera.centerX - deltaScreenX / zoom,
+      centerY: camera.centerY - deltaScreenY / zoom,
+    },
+    viewportW,
+    viewportH,
+    worldW,
+    worldH,
+  );
+}
+
+/**
+ * Steps cleanly across crisp zoom stops (preferring integer levels: 1x, 2x, 3x, 4x).
+ */
+export function stepZoomCamera(
+  camera: CameraState,
+  direction: "in" | "out",
+  viewportW: number,
+  viewportH: number,
+  worldW: number,
+  worldH: number,
+): CameraState {
+  const fitZoom = computeFitZoom(viewportW, viewportH, worldW, worldH);
+  const stops = Array.from(
+    new Set([Number(fitZoom.toFixed(4)), ...ZOOM_STOPS.filter((s) => s >= fitZoom - 0.001)]),
+  ).sort((a, b) => a - b);
+
+  let nextZoom = camera.zoom;
+  if (direction === "in") {
+    nextZoom = stops.find((s) => s > camera.zoom + 0.04) ?? WORLD_MAX_ZOOM;
+  } else {
+    const lower = stops.filter((s) => s < camera.zoom - 0.04);
+    nextZoom = lower.length > 0 ? lower[lower.length - 1]! : fitZoom;
+  }
+
+  return clampCamera(
+    {
+      ...camera,
+      zoom: nextZoom,
+      isFitMode: Math.abs(nextZoom - fitZoom) < 0.005,
+    },
+    viewportW,
+    viewportH,
+    worldW,
+    worldH,
+  );
+}
+
+export function setZoomCamera(
+  camera: CameraState,
+  targetZoom: number,
+  viewportW: number,
+  viewportH: number,
+  worldW: number,
+  worldH: number,
+): CameraState {
+  const fitZoom = computeFitZoom(viewportW, viewportH, worldW, worldH);
+  return clampCamera(
+    {
+      ...camera,
+      zoom: targetZoom,
+      isFitMode: Math.abs(targetZoom - fitZoom) < 0.005,
+    },
+    viewportW,
+    viewportH,
+    worldW,
+    worldH,
+  );
+}
+
+export function canPanCamera(
+  camera: CameraState,
+  viewportW: number,
+  viewportH: number,
+  worldW: number,
+  worldH: number,
+): boolean {
+  return (
+    viewportW / camera.zoom < worldW - 0.5 ||
+    viewportH / camera.zoom < worldH - 0.5
+  );
+}
+
+/**
+ * Computes the destination rectangle on the viewport canvas in CSS pixels,
+ * preserving the exact 960x540 aspect ratio (zero distortion!).
+ */
+export function computeDrawRect(
+  camera: CameraState,
+  viewportW: number,
+  viewportH: number,
+  worldW: number,
+  worldH: number,
+): DrawRect {
+  const width = Math.round(worldW * camera.zoom);
+  const height = Math.round(worldH * camera.zoom);
+  const x = Math.round(viewportW / 2 - camera.centerX * camera.zoom);
+  const y = Math.round(viewportH / 2 - camera.centerY * camera.zoom);
+  return { x, y, width, height };
+}

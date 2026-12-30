@@ -105,8 +105,32 @@ export interface HdBusStopRuntime {
   busY: number;
   busSpeedPxPerSec: number;
   busAnimTimeMs: number;
+  busSpawnValidated: boolean;
   boardingWaitMs: number;
   animTimeMs: number;
+}
+
+const BUS_HALF_LENGTH = 98;
+const BUS_SPAWN_CLEARANCE_MARGIN = 32;
+
+/**
+ * Computes a collision-safe offscreen westbound spawn X for the city bus so its
+ * bumper never overlaps any active westbound vehicle (at or past x=2780) when
+ * the 18:00 departure sequence begins. Always returns >= HD_BUS_BAY_LANE.spawnX (2840).
+ */
+export function computeSafeBusSpawnX(
+  westVehicles: ReadonlyArray<{ x: number; halfLength: number }>,
+  margin = BUS_SPAWN_CLEARANCE_MARGIN,
+): number {
+  let spawnX: number = HD_BUS_BAY_LANE.spawnX;
+  const sorted = [...westVehicles].sort((a, b) => a.x - b.x);
+  for (const v of sorted) {
+    const requiredGap = BUS_HALF_LENGTH + v.halfLength + margin;
+    if (v.x >= spawnX - requiredGap) {
+      spawnX = Math.max(spawnX, v.x + requiredGap);
+    }
+  }
+  return spawnX;
 }
 
 export function isCafeOwnerScheduled(localHour: number): boolean {
@@ -152,6 +176,7 @@ export function createInitialBusStopRuntime(
     busY: HD_BUS_BAY_LANE.y,
     busSpeedPxPerSec: 0,
     busAnimTimeMs: 0,
+    busSpawnValidated: true,
     boardingWaitMs: 0,
     animTimeMs: 0,
   };
@@ -182,6 +207,7 @@ export function reconcileBusStopForTime(
     reducedMotion: boolean;
     reason?: HdTimeTransitionReason;
     timeZone?: string;
+    westVehicles?: ReadonlyArray<{ x: number; halfLength: number }>;
   },
 ): HdBusStopRuntime {
   const reason: HdTimeTransitionReason =
@@ -258,6 +284,9 @@ export function reconcileBusStopForTime(
 
   // localHour === 18 or > 18
   if (crossedTo18 && !options.reducedMotion) {
+    const safeBusX = options.westVehicles
+      ? computeSafeBusSpawnX(options.westVehicles)
+      : HD_BUS_BAY_LANE.spawnX;
     return {
       ...prev,
       lastDate: localDate,
@@ -270,8 +299,11 @@ export function reconcileBusStopForTime(
       girlY: HD_BUS_STOP_ANCHOR.benchSeatY,
       riseProgressMs: 0,
       busPhase: "bus_arriving",
-      busX: HD_BUS_BAY_LANE.spawnX,
+      busX: safeBusX,
       busY: HD_BUS_BAY_LANE.y,
+      busSpeedPxPerSec: 0,
+      busAnimTimeMs: 0,
+      busSpawnValidated: Boolean(options.westVehicles),
       boardingWaitMs: 0,
     };
   }

@@ -7,6 +7,7 @@ import {
   type HdSceneModel,
 } from "./hd-scene";
 import {
+  computeSafeBusSpawnX,
   createInitialBusStopRuntime,
   createInitialCafeOwner,
   getBusGirlSpriteId,
@@ -364,6 +365,9 @@ export function reconcileHdSimulationTime(
   if (!scene.cafeOpen && state.residents.cafeOwner.present) {
     state.residents.cafeOwner.action = "idle";
   }
+  const westVehicles = state.traffic
+    .filter((v) => v.lane === "west")
+    .map((v) => ({ x: v.x, halfLength: getHdVehicleHalfLength(v.spriteId) }));
   state.residents.busStop = reconcileBusStopForTime(
     state.residents.busStop,
     localDate,
@@ -373,6 +377,7 @@ export function reconcileHdSimulationTime(
       reducedMotion: options.reducedMotion ?? false,
       reason: options.reason,
       timeZone: options.timeZone,
+      westVehicles,
     },
   );
   return state;
@@ -487,7 +492,7 @@ function advanceLane(
     }
     if (spawnClear && laneName === "west" && activeBus !== null) {
       const minBusGap = vHalf + activeBus.halfLength + VEHICLE_GAP_MARGIN;
-      if (Math.abs(activeBus.x - lane.spawnX) < minBusGap) {
+      if (Math.abs(activeBus.x - lane.spawnX) < minBusGap || activeBus.x >= lane.spawnX - minBusGap) {
         spawnClear = false;
       }
     }
@@ -509,6 +514,12 @@ function stepFixedHdTick(state: HdSimulationState, dtMs: number, cafeOpen: boole
   // Find closest westbound vehicle strictly ahead of the active city bus so the bus yields safely
   const busStop = state.residents.busStop;
   const westVehicles = state.traffic.filter((v) => v.lane === "west");
+  if (busStop.busPhase === "bus_arriving" && !busStop.busSpawnValidated) {
+    busStop.busX = computeSafeBusSpawnX(
+      westVehicles.map((v) => ({ x: v.x, halfLength: getHdVehicleHalfLength(v.spriteId) })),
+    );
+    busStop.busSpawnValidated = true;
+  }
   let leadWestAheadOfBus: { x: number; halfLength: number; speedPxPerSec: number } | null = null;
   if (busStop.busPhase !== "inactive") {
     let bestDist = Infinity;

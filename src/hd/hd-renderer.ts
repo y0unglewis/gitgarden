@@ -514,6 +514,7 @@ export class HdWorldRenderCache {
 
     // Composite only the 3 occupied foreground sub-rects (railing + left/right corner foliage)
     // AFTER vehicle lamps so beams never bleed over foreground art without blitting empty pixels.
+    // TODO(M2.2.4): Replace fixed foreground sub-rectangles with asset-derived bounds from hd-manifest.json.
     const railSrcY = 770 - FG_TOP_Y;
     const railH = HD_WORLD_HEIGHT - 770;
     ctx.drawImage(this.foregroundCanvas, clipMin, railSrcY, clipW, railH, clipMin, 770, clipW, railH);

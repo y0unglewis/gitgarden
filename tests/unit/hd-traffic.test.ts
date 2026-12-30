@@ -5,6 +5,7 @@ import { reconcileBusStopForTime } from "@/hd/hd-residents";
 import { buildHdCafeScene, HD_ROAD_LANES } from "@/hd/hd-scene";
 import {
   createInitialHdSimulation,
+  reconcileHdSimulationTime,
   stepHdSimulation,
   type HdSimulationState,
   type HdTrafficActor,
@@ -58,7 +59,9 @@ function assertPerTickTrafficInvariants(
   for (const v of nextState.traffic) {
     const prev = prevById.get(v.id)!;
     const lane = HD_ROAD_LANES[v.lane];
-    expect(v.y, `${contextLabel} ${v.id} stays on roadway`).toBeGreaterThanOrEqual(HD_ROADWAY_MIN_Y);
+    if (v.y < HD_ROADWAY_MIN_Y) {
+      throw new Error(`${contextLabel} ${v.id} left roadway: y=${v.y} < ${HD_ROADWAY_MIN_Y}`);
+    }
 
     const moved = Math.abs(v.x - prev.x);
     const isLegalWrap =
@@ -67,12 +70,18 @@ function assertPerTickTrafficInvariants(
 
     if (!isLegalWrap) {
       const signedDx = (v.x - prev.x) * lane.dir;
-      expect(signedDx, `${contextLabel} ${v.id} never moves backward (${prev.x} -> ${v.x})`).toBeGreaterThanOrEqual(-0.001);
-      expect(moved, `${contextLabel} ${v.id} displacement bounded (${prev.x} -> ${v.x})`).toBeLessThanOrEqual(
-        maxSpeedPxPerSec * dtSec + 0.05,
-      );
-      if (moved < 0.001) {
-        expect(v.animTimeMs, `${contextLabel} stopped ${v.id} freezes wheel animation`).toBe(prev.animTimeMs);
+      if (signedDx < -0.001) {
+        throw new Error(`${contextLabel} ${v.id} moved backward (${prev.x} -> ${v.x})`);
+      }
+      if (moved > maxSpeedPxPerSec * dtSec + 0.05) {
+        throw new Error(
+          `${contextLabel} ${v.id} displacement exceeded bound (${prev.x} -> ${v.x}, moved=${moved})`,
+        );
+      }
+      if (moved < 0.001 && v.animTimeMs !== prev.animTimeMs) {
+        throw new Error(
+          `${contextLabel} stopped ${v.id} did not freeze wheel animation (${prev.animTimeMs} -> ${v.animTimeMs})`,
+        );
       }
     }
   }
@@ -85,10 +94,11 @@ function assertPerTickTrafficInvariants(
         const a = laneVehicles[i]!;
         const b = laneVehicles[j]!;
         const minFootprint = getHdVehicleHalfLength(a.spriteId) + getHdVehicleHalfLength(b.spriteId);
-        expect(
-          Math.abs(a.x - b.x),
-          `${contextLabel} ${laneName} spacing ${a.id}(${a.x.toFixed(1)}) vs ${b.id}(${b.x.toFixed(1)})`,
-        ).toBeGreaterThanOrEqual(minFootprint);
+        if (Math.abs(a.x - b.x) < minFootprint) {
+          throw new Error(
+            `${contextLabel} ${laneName} overlap ${a.id}(${a.x.toFixed(1)}) vs ${b.id}(${b.x.toFixed(1)}) < ${minFootprint}`,
+          );
+        }
       }
     }
   }
@@ -98,18 +108,22 @@ function assertPerTickTrafficInvariants(
   if (bus.busPhase !== "inactive") {
     for (const v of nextState.traffic.filter((t) => t.lane === "west")) {
       const minGap = getHdVehicleHalfLength(v.spriteId) + getHdVehicleHalfLength("hd_city_bus_closed");
-      expect(
-        Math.abs(v.x - bus.busX),
-        `${contextLabel} bus(${bus.busX.toFixed(1)}) vs ${v.id}(${v.x.toFixed(1)})`,
-      ).toBeGreaterThanOrEqual(minGap);
+      if (Math.abs(v.x - bus.busX) < minGap) {
+        throw new Error(
+          `${contextLabel} bus(${bus.busX.toFixed(1)}) overlap ${v.id}(${v.x.toFixed(1)}) < ${minGap}`,
+        );
+      }
     }
   }
   if (
     prevBus.phase === bus.busPhase &&
     (bus.busPhase === "boarding" || bus.busPhase === "doors_closing") &&
-    "busAnimTimeMs" in bus
+    "busAnimTimeMs" in bus &&
+    (bus as { busAnimTimeMs: number }).busAnimTimeMs !== prevBus.animTimeMs
   ) {
-    expect((bus as { busAnimTimeMs: number }).busAnimTimeMs).toBe(prevBus.animTimeMs);
+    throw new Error(
+      `${contextLabel} stopped bus wheel animation changed (${prevBus.animTimeMs} -> ${(bus as { busAnimTimeMs: number }).busAnimTimeMs})`,
+    );
   }
 }
 
@@ -220,5 +234,99 @@ describe("HD traffic continuity, wraparound regression, bus collision, and wheel
       return JSON.stringify({ traffic: s.traffic, bus: s.residents.busStop });
     };
     expect(run()).toBe(run());
+  });
+
+  it("REGRESSION: 18:00 bus spawn clears westbound scooter at spawnX=2780 (60px overlap case)", () => {
+    const scene = buildHdCafeScene(DEMO_FIXTURE_MAP["high-activity"], {
+      lightingMode: "dusk",
+      calendarDate: "2026-05-10",
+    });
+    const state = makeBaseState(
+      [
+        makeActor("w_spawn", "hd_rider_scooter", "west", 2780, 84),
+        makeActor("e_pass", "hd_rider_scooter", "east", 1950, 88),
+      ],
+      17,
+    );
+    reconcileHdSimulationTime(state, scene, "2026-05-10", 18, {
+      reason: "hourly_tick",
+      reducedMotion: false,
+      timeZone: "UTC",
+    });
+    expect(state.residents.busStop.busPhase).toBe("bus_arriving");
+    const minGap = getHdVehicleHalfLength("hd_rider_scooter") + getHdVehicleHalfLength("hd_city_bus_closed");
+    expect(
+      Math.abs(state.residents.busStop.busX - 2780),
+      "bus spawnX must clear westbound scooter at 2780 immediately at 18:00",
+    ).toBeGreaterThanOrEqual(minGap);
+    runScenario120s(state, "bus-spawn-2780", 120);
+    expect(state.residents.busStop.busPhase).toBe("inactive");
+    expect(state.residents.busStop.girlState).toBe("absent");
+  });
+
+  it("REGRESSION: 18:00 bus spawn clears westbound delivery at x=2740", () => {
+    const scene = buildHdCafeScene(DEMO_FIXTURE_MAP["high-activity"], {
+      lightingMode: "dusk",
+      calendarDate: "2026-05-10",
+    });
+    const state = makeBaseState(
+      [makeActor("w_near", "hd_rider_delivery", "west", 2740, 80)],
+      17,
+    );
+    reconcileHdSimulationTime(state, scene, "2026-05-10", 18, {
+      reason: "hourly_tick",
+      reducedMotion: false,
+      timeZone: "UTC",
+    });
+    const minGap = getHdVehicleHalfLength("hd_rider_delivery") + getHdVehicleHalfLength("hd_city_bus_closed");
+    expect(Math.abs(state.residents.busStop.busX - 2740)).toBeGreaterThanOrEqual(minGap);
+    runScenario120s(state, "bus-spawn-2740", 120);
+    expect(state.residents.busStop.busPhase).toBe("inactive");
+    expect(state.residents.busStop.girlState).toBe("absent");
+  });
+
+  it("REGRESSION: 18:00 bus spawn clears westbound vehicles at exact busSpawnX=2840 and x=2660", () => {
+    const scene = buildHdCafeScene(DEMO_FIXTURE_MAP["high-activity"], {
+      lightingMode: "dusk",
+      calendarDate: "2026-05-10",
+    });
+    const state = makeBaseState(
+      [
+        makeActor("w_exact", "hd_rider_scooter", "west", 2840, 82),
+        makeActor("w_ahead", "hd_rider_delivery", "west", 2660, 74),
+      ],
+      17,
+    );
+    reconcileHdSimulationTime(state, scene, "2026-05-10", 18, {
+      reason: "hourly_tick",
+      reducedMotion: false,
+      timeZone: "UTC",
+    });
+    const minExact = getHdVehicleHalfLength("hd_rider_scooter") + getHdVehicleHalfLength("hd_city_bus_closed");
+    expect(Math.abs(state.residents.busStop.busX - 2840)).toBeGreaterThanOrEqual(minExact);
+    runScenario120s(state, "bus-spawn-2840-2660", 120);
+    expect(state.residents.busStop.busPhase).toBe("inactive");
+    expect(state.residents.busStop.girlState).toBe("absent");
+  });
+
+  it("REGRESSION: direct reconcileBusStopForTime without westVehicles is validated before first bus step", () => {
+    const state = makeBaseState(
+      [makeActor("w_spawn", "hd_rider_scooter", "west", 2780, 84)],
+      17,
+    );
+    state.residents.busStop = reconcileBusStopForTime(state.residents.busStop, "2026-05-10", 18, {
+      reason: "hourly_tick",
+      reducedMotion: false,
+      timeZone: "UTC",
+    });
+    expect(state.residents.busStop.busPhase).toBe("bus_arriving");
+    // On the very first simulation tick, bus must stage safely offscreen before advancing
+    stepHdSimulation(state, 20, true);
+    const scooter = state.traffic.find((v) => v.id === "w_spawn")!;
+    const minGap = getHdVehicleHalfLength("hd_rider_scooter") + getHdVehicleHalfLength("hd_city_bus_closed");
+    expect(Math.abs(state.residents.busStop.busX - scooter.x)).toBeGreaterThanOrEqual(minGap);
+    runScenario120s(state, "bus-direct-reconcile", 120);
+    expect(state.residents.busStop.busPhase).toBe("inactive");
+    expect(state.residents.busStop.girlState).toBe("absent");
   });
 });

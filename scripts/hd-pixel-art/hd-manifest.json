@@ -1,7 +1,7 @@
 {
   "worldWidth": 2688,
   "worldHeight": 810,
-  "totalBytes": 908498,
+  "totalBytes": 910801,
   "sheets": {
     "hdSkyline": {
       "id": "hdSkyline",
@@ -31,9 +31,9 @@
       "id": "hdRightArch",
       "url": "/assets/hd-v1/hd-right-arch-sheet.png",
       "fileName": "hd-right-arch-sheet.png",
-      "width": 948,
+      "width": 1032,
       "height": 1062,
-      "bytes": 245178
+      "bytes": 245063
     },
     "hdProps": {
       "id": "hdProps",
@@ -48,8 +48,8 @@
       "url": "/assets/hd-v1/hd-characters-sheet.png",
       "fileName": "hd-characters-sheet.png",
       "width": 960,
-      "height": 302,
-      "bytes": 39408
+      "height": 402,
+      "bytes": 41826
     },
     "hdWardrobe": {
       "id": "hdWardrobe",
@@ -224,17 +224,23 @@
     "hd_city_bus_closed": {
       "id": "hd_city_bus_closed",
       "sheet": "hdRightArch",
-      "x": 740,
-      "y": 462,
+      "x": 4,
+      "y": 972,
       "w": 204,
       "h": 86,
       "anchorX": 102,
-      "anchorY": 82
+      "anchorY": 82,
+      "animation": {
+        "frames": 4,
+        "frameDurationMs": 95,
+        "frameStrideX": 204,
+        "frameStrideY": 0
+      }
     },
     "hd_city_bus_open": {
       "id": "hd_city_bus_open",
       "sheet": "hdRightArch",
-      "x": 4,
+      "x": 824,
       "y": 972,
       "w": 204,
       "h": 86,
@@ -761,8 +767,8 @@
       "anchorX": 48,
       "anchorY": 93,
       "animation": {
-        "frames": 2,
-        "frameDurationMs": 160,
+        "frames": 4,
+        "frameDurationMs": 90,
         "frameStrideX": 96,
         "frameStrideY": 0
       }
@@ -770,15 +776,15 @@
     "hd_rider_delivery": {
       "id": "hd_rider_delivery",
       "sheet": "hdCharacters",
-      "x": 700,
-      "y": 200,
+      "x": 4,
+      "y": 300,
       "w": 96,
       "h": 98,
       "anchorX": 48,
       "anchorY": 95,
       "animation": {
-        "frames": 2,
-        "frameDurationMs": 160,
+        "frames": 4,
+        "frameDurationMs": 90,
         "frameStrideX": 96,
         "frameStrideY": 0
       }

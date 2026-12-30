@@ -1,3 +1,8 @@
+import {
+  computeHeadlightTransform,
+  computeVehicleShadowRect,
+  vehicleLamps,
+} from "./hd-vehicle";
 import type { InteractiveSpot, LightingMode, OverheadWire } from "@/engine/scene-types";
 import { computeDrawRect, type CameraState } from "@/renderer/camera";
 import {
@@ -70,15 +75,26 @@ function drawHdSprite(
     entity.spriteId !== "hd_bus_girl_read" &&
     entity.spriteId !== "hd_lifestyle_komorebi_reader"
   ) {
-    const sw = Math.max(20, Math.round(meta.w * 0.72));
-    const dirShift =
-      lightingMode === "dawn" ? -4 : lightingMode === "dusk" ? 5 : lightingMode === "day" ? 2 : 0;
-    const scx = Math.round(entity.x + dirShift - sw / 2);
-    // 2-tier rounded directional pixel contact shadow
-    ctx.fillStyle = lightingMode === "night" ? "rgba(16, 18, 36, 0.32)" : "rgba(38, 24, 42, 0.16)";
-    ctx.fillRect(scx, Math.round(entity.y - 3), sw, 6);
-    ctx.fillStyle = lightingMode === "night" ? "rgba(12, 14, 28, 0.36)" : "rgba(34, 22, 40, 0.24)";
-    ctx.fillRect(scx + 3, Math.round(entity.y - 2), Math.max(12, sw - 6), 4);
+    const vehicleShadow =
+      entity.category === "vehicle" ? computeVehicleShadowRect(entity, lightingMode) : null;
+    if (vehicleShadow) {
+      // Wheelbase-aligned 2-tier rounded directional pixel contact shadow
+      ctx.fillStyle = lightingMode === "night" ? "rgba(14, 16, 32, 0.34)" : "rgba(38, 24, 42, 0.18)";
+      ctx.fillRect(vehicleShadow.x + 2, vehicleShadow.y, Math.max(8, vehicleShadow.w - 4), vehicleShadow.h);
+      ctx.fillRect(vehicleShadow.x, vehicleShadow.y + 1, vehicleShadow.w, Math.max(2, vehicleShadow.h - 2));
+      ctx.fillStyle = lightingMode === "night" ? "rgba(10, 12, 24, 0.42)" : "rgba(30, 20, 36, 0.30)";
+      ctx.fillRect(vehicleShadow.coreX, vehicleShadow.coreY, vehicleShadow.coreW, vehicleShadow.coreH);
+    } else {
+      const sw = Math.max(20, Math.round(meta.w * 0.72));
+      const dirShift =
+        lightingMode === "dawn" ? -4 : lightingMode === "dusk" ? 5 : lightingMode === "day" ? 2 : 0;
+      const scx = Math.round(entity.x + dirShift - sw / 2);
+      // 2-tier rounded directional pixel contact shadow
+      ctx.fillStyle = lightingMode === "night" ? "rgba(16, 18, 36, 0.32)" : "rgba(38, 24, 42, 0.16)";
+      ctx.fillRect(scx, Math.round(entity.y - 3), sw, 6);
+      ctx.fillStyle = lightingMode === "night" ? "rgba(12, 14, 28, 0.36)" : "rgba(34, 22, 40, 0.24)";
+      ctx.fillRect(scx + 3, Math.round(entity.y - 2), Math.max(12, sw - 6), 4);
+    }
   }
 
   if (entity.flipX) {
@@ -92,46 +108,58 @@ function drawHdSprite(
   }
 }
 
-function drawVehicleHeadlightCone(
+export function drawVehicleLamps(
   ctx: CanvasRenderingContext2D,
-  entity: HdSceneEntity,
+  entity: { spriteId: string; x: number; y: number; flipX?: boolean },
   atlas: LoadedHdAtlas,
   lightingMode: LightingMode,
 ): void {
   if (lightingMode !== "dusk" && lightingMode !== "night") return;
-  const isMovingRider =
-    entity.spriteId === "hd_rider_scooter" || entity.spriteId === "hd_rider_delivery";
-  const isBus =
-    entity.spriteId === "hd_city_bus_closed" || entity.spriteId === "hd_city_bus_open";
-  if (!isMovingRider && !isBus) return;
+  const lamps = vehicleLamps(entity);
   const sheet = atlas.sheets.hdGroundFg;
-  if (!sheet) return;
-  const coneMeta = getHdSpriteMeta("hd_headlight_cone");
-  const facingEast = Boolean(entity.flipX) && !isBus;
-  const lampX = isBus ? Math.round(entity.x - 98) : facingEast ? Math.round(entity.x + 32) : Math.round(entity.x - 32);
-  const lampY = isBus ? Math.round(entity.y - 20) : Math.round(entity.y - 16);
+  if (!lamps || !sheet) return;
+  const cone = getHdSpriteMeta("hd_headlight_cone");
+  const transform = computeHeadlightTransform(entity, cone.anchorX, cone.anchorY);
+  if (!transform) return;
+  const night = lightingMode === "night";
 
+  // Batch all additive screen passes (headlight cone, subtle road sheen, tail halo) in one state block
   ctx.save();
   ctx.globalCompositeOperation = "screen";
-  ctx.globalAlpha = lightingMode === "night" ? 0.62 : 0.36;
-  if (facingEast) {
-    ctx.translate(lampX + coneMeta.w, Math.round(lampY - coneMeta.anchorY));
-    ctx.scale(-1, 1);
-    ctx.drawImage(sheet, coneMeta.x, coneMeta.y, coneMeta.w, coneMeta.h, 0, 0, coneMeta.w, coneMeta.h);
-  } else {
-    ctx.drawImage(
-      sheet,
-      coneMeta.x,
-      coneMeta.y,
-      coneMeta.w,
-      coneMeta.h,
-      Math.round(lampX - coneMeta.anchorX),
-      Math.round(lampY - coneMeta.anchorY),
-      coneMeta.w,
-      coneMeta.h,
-    );
-  }
+
+  ctx.globalAlpha = night ? 0.24 : 0.13;
+  ctx.fillStyle = "#f2c879";
+  const sheenW = entity.spriteId.startsWith("hd_city_bus_") ? 64 : 46;
+  const sheenStartX =
+    lamps.forward === 1 ? lamps.head.x + 6 : lamps.head.x - 6 - sheenW;
+  ctx.fillRect(Math.round(sheenStartX), Math.round(entity.y - 1), sheenW, 3);
+
+  ctx.globalAlpha = night ? 0.42 : 0.24;
+  ctx.fillStyle = "#e84c3d";
+  ctx.fillRect(lamps.tail.x - 3, lamps.tail.y - 2, 7, 5);
+
+  // Headlight cone strictly pinned to headlight lens; cone art points west with apex at anchor.
+  ctx.globalAlpha = night ? 0.58 : 0.34;
+  ctx.translate(transform.tx, transform.ty);
+  ctx.scale(transform.scaleX, 1);
+  ctx.drawImage(
+    sheet,
+    cone.x,
+    cone.y,
+    cone.w,
+    cone.h,
+    transform.drawX,
+    transform.drawY,
+    cone.w,
+    cone.h,
+  );
   ctx.restore();
+
+  // Attached crisp 3x3 red tail lamp core
+  ctx.globalAlpha = night ? 0.88 : 0.64;
+  ctx.fillStyle = "#e84c3d";
+  ctx.fillRect(lamps.tail.x - 1, lamps.tail.y - 1, 3, 3);
+  ctx.globalAlpha = 1;
 }
 
 function drawHdWires(ctx: CanvasRenderingContext2D, wires: readonly OverheadWire[], isDark: boolean): void {
@@ -274,6 +302,8 @@ function drawStaticHdBase(
 
 const WIRES_TOP_Y = 260;
 const WIRES_HEIGHT = 180;
+const FG_TOP_Y = 650;
+const FG_HEIGHT = HD_WORLD_HEIGHT - FG_TOP_Y;
 
 /**
  * Offscreen 2688x810 layer cache with horizontal viewport culling for the Phase 2.1B HD neighborhood.
@@ -284,11 +314,15 @@ export class HdWorldRenderCache {
   public readonly lightMapCanvas: HTMLCanvasElement;
   public readonly gradeCanvas: HTMLCanvasElement;
   public readonly wiresCanvas: HTMLCanvasElement;
+  public readonly foregroundCanvas: HTMLCanvasElement;
   private readonly staticCtx: CanvasRenderingContext2D;
   private readonly frameCtx: CanvasRenderingContext2D;
   private readonly lightMapCtx: CanvasRenderingContext2D;
   private readonly gradeCtx: CanvasRenderingContext2D;
   private readonly wiresCtx: CanvasRenderingContext2D;
+  private readonly foregroundCtx: CanvasRenderingContext2D;
+  private readonly fgMaskCanvas: HTMLCanvasElement;
+  private readonly fgMaskCtx: CanvasRenderingContext2D;
   private staticKey = "";
   private wiresKey = "";
   private cachedSceneRef: HdSceneModel | null = null;
@@ -320,6 +354,71 @@ export class HdWorldRenderCache {
     this.wiresCanvas.width = HD_WORLD_WIDTH;
     this.wiresCanvas.height = WIRES_HEIGHT;
     this.wiresCtx = this.wiresCanvas.getContext("2d")!;
+
+    this.foregroundCanvas = document.createElement("canvas");
+    this.foregroundCanvas.width = HD_WORLD_WIDTH;
+    this.foregroundCanvas.height = FG_HEIGHT;
+    this.foregroundCtx = this.foregroundCanvas.getContext("2d")!;
+
+    this.fgMaskCanvas = document.createElement("canvas");
+    this.fgMaskCanvas.width = HD_WORLD_WIDTH;
+    this.fgMaskCanvas.height = FG_HEIGHT;
+    this.fgMaskCtx = this.fgMaskCanvas.getContext("2d")!;
+  }
+
+  private rebuildForegroundCache(scene: HdSceneModel, atlas: LoadedHdAtlas): void {
+    const fctx = this.foregroundCtx;
+    const mctx = this.fgMaskCtx;
+    fctx.imageSmoothingEnabled = false;
+    mctx.imageSmoothingEnabled = false;
+    fctx.clearRect(0, 0, HD_WORLD_WIDTH, FG_HEIGHT);
+    mctx.clearRect(0, 0, HD_WORLD_WIDTH, FG_HEIGHT);
+
+    // Draw ungraded foreground railing and corner foliage into mask canvas first
+    const groundSheet = atlas.sheets.hdGroundFg;
+    if (groundSheet) {
+      const railMeta = getHdSpriteMeta("hd_fg_railing");
+      for (let rx = 0; rx < HD_WORLD_WIDTH; rx += railMeta.w) {
+        mctx.drawImage(
+          groundSheet,
+          railMeta.x,
+          railMeta.y,
+          railMeta.w,
+          railMeta.h,
+          rx,
+          HD_WORLD_HEIGHT + 16 - railMeta.h - FG_TOP_Y,
+          railMeta.w,
+          railMeta.h,
+        );
+      }
+    }
+    mctx.save();
+    mctx.translate(0, -FG_TOP_Y);
+    for (const entity of this.foregroundEntities) {
+      drawHdSprite(mctx, entity, atlas, 0, true, scene.lightingMode);
+    }
+    mctx.restore();
+
+    fctx.drawImage(this.fgMaskCanvas, 0, 0);
+    if (scene.lightingMode !== "day") {
+      // Grade foreground silhouettes once per lighting change while preserving exact transparency
+      fctx.save();
+      fctx.globalCompositeOperation = "multiply";
+      fctx.drawImage(
+        this.gradeCanvas,
+        0,
+        FG_TOP_Y,
+        HD_WORLD_WIDTH,
+        FG_HEIGHT,
+        0,
+        0,
+        HD_WORLD_WIDTH,
+        FG_HEIGHT,
+      );
+      fctx.globalCompositeOperation = "destination-in";
+      fctx.drawImage(this.fgMaskCanvas, 0, 0);
+      fctx.restore();
+    }
   }
 
   public renderFrame(
@@ -341,6 +440,7 @@ export class HdWorldRenderCache {
       drawStaticHdBase(this.staticCtx, scene, atlas);
       renderHdLightMap(this.lightMapCtx, scene);
       renderHdGradeMap(this.gradeCtx, scene.lightingMode);
+      this.rebuildForegroundCache(scene, atlas);
       this.staticKey = key;
     }
 
@@ -393,32 +493,6 @@ export class HdWorldRenderCache {
       }
     }
 
-    // Subtle foreground iron guardrail along lower world border peeking behind corner foliage
-    const groundSheet = atlas.sheets.hdGroundFg;
-    if (groundSheet) {
-      const railMeta = getHdSpriteMeta("hd_fg_railing");
-      const startX = Math.floor(clipMin / railMeta.w) * railMeta.w;
-      for (let rx = startX; rx < clipMax; rx += railMeta.w) {
-        ctx.drawImage(
-          groundSheet,
-          railMeta.x,
-          railMeta.y,
-          railMeta.w,
-          railMeta.h,
-          rx,
-          HD_WORLD_HEIGHT + 16 - railMeta.h,
-          railMeta.w,
-          railMeta.h,
-        );
-      }
-    }
-
-    for (const entity of this.foregroundEntities) {
-      if (entity.x >= cullMin && entity.x <= cullMax) {
-        drawHdSprite(ctx, entity, atlas, elapsedMs, reducedMotion, scene.lightingMode);
-      }
-    }
-
     renderHdLightingPass(
       ctx,
       scene,
@@ -432,7 +506,29 @@ export class HdWorldRenderCache {
 
     if (scene.lightingMode === "dusk" || scene.lightingMode === "night") {
       for (const entity of visibleDynamic) {
-        drawVehicleHeadlightCone(ctx, entity, atlas, scene.lightingMode);
+        if (entity.category === "vehicle") {
+          drawVehicleLamps(ctx, entity, atlas, scene.lightingMode);
+        }
+      }
+    }
+
+    // Composite only the 3 occupied foreground sub-rects (railing + left/right corner foliage)
+    // AFTER vehicle lamps so beams never bleed over foreground art without blitting empty pixels.
+    // TODO(M2.2.4): Replace fixed foreground sub-rectangles with asset-derived bounds from hd-manifest.json.
+    const railSrcY = 770 - FG_TOP_Y;
+    const railH = HD_WORLD_HEIGHT - 770;
+    ctx.drawImage(this.foregroundCanvas, clipMin, railSrcY, clipW, railH, clipMin, 770, clipW, railH);
+    if (clipMin < 200) {
+      const lw = Math.min(200, clipMax) - clipMin;
+      if (lw > 0) {
+        ctx.drawImage(this.foregroundCanvas, clipMin, 0, lw, railSrcY, clipMin, FG_TOP_Y, lw, railSrcY);
+      }
+    }
+    if (clipMax > 2480) {
+      const rx0 = Math.max(2480, clipMin);
+      const rw = clipMax - rx0;
+      if (rw > 0) {
+        ctx.drawImage(this.foregroundCanvas, rx0, 0, rw, railSrcY, rx0, FG_TOP_Y, rw, railSrcY);
       }
     }
     ctx.restore();

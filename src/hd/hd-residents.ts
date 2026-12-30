@@ -103,8 +103,34 @@ export interface HdBusStopRuntime {
   busPhase: HdBusPhase;
   busX: number;
   busY: number;
+  busSpeedPxPerSec: number;
+  busAnimTimeMs: number;
+  busSpawnValidated: boolean;
   boardingWaitMs: number;
   animTimeMs: number;
+}
+
+const BUS_HALF_LENGTH = 98;
+const BUS_SPAWN_CLEARANCE_MARGIN = 32;
+
+/**
+ * Computes a collision-safe offscreen westbound spawn X for the city bus so its
+ * bumper never overlaps any active westbound vehicle (at or past x=2780) when
+ * the 18:00 departure sequence begins. Always returns >= HD_BUS_BAY_LANE.spawnX (2840).
+ */
+export function computeSafeBusSpawnX(
+  westVehicles: ReadonlyArray<{ x: number; halfLength: number }>,
+  margin = BUS_SPAWN_CLEARANCE_MARGIN,
+): number {
+  let spawnX: number = HD_BUS_BAY_LANE.spawnX;
+  const sorted = [...westVehicles].sort((a, b) => a.x - b.x);
+  for (const v of sorted) {
+    const requiredGap = BUS_HALF_LENGTH + v.halfLength + margin;
+    if (v.x >= spawnX - requiredGap) {
+      spawnX = Math.max(spawnX, v.x + requiredGap);
+    }
+  }
+  return spawnX;
 }
 
 export function isCafeOwnerScheduled(localHour: number): boolean {
@@ -148,6 +174,9 @@ export function createInitialBusStopRuntime(
     busPhase: "inactive",
     busX: HD_BUS_BAY_LANE.spawnX,
     busY: HD_BUS_BAY_LANE.y,
+    busSpeedPxPerSec: 0,
+    busAnimTimeMs: 0,
+    busSpawnValidated: true,
     boardingWaitMs: 0,
     animTimeMs: 0,
   };
@@ -178,6 +207,7 @@ export function reconcileBusStopForTime(
     reducedMotion: boolean;
     reason?: HdTimeTransitionReason;
     timeZone?: string;
+    westVehicles?: ReadonlyArray<{ x: number; halfLength: number }>;
   },
 ): HdBusStopRuntime {
   const reason: HdTimeTransitionReason =
@@ -254,6 +284,9 @@ export function reconcileBusStopForTime(
 
   // localHour === 18 or > 18
   if (crossedTo18 && !options.reducedMotion) {
+    const safeBusX = options.westVehicles
+      ? computeSafeBusSpawnX(options.westVehicles)
+      : HD_BUS_BAY_LANE.spawnX;
     return {
       ...prev,
       lastDate: localDate,
@@ -266,8 +299,11 @@ export function reconcileBusStopForTime(
       girlY: HD_BUS_STOP_ANCHOR.benchSeatY,
       riseProgressMs: 0,
       busPhase: "bus_arriving",
-      busX: HD_BUS_BAY_LANE.spawnX,
+      busX: safeBusX,
       busY: HD_BUS_BAY_LANE.y,
+      busSpeedPxPerSec: 0,
+      busAnimTimeMs: 0,
+      busSpawnValidated: Boolean(options.westVehicles),
       boardingWaitMs: 0,
     };
   }
@@ -308,11 +344,16 @@ const STAND_FRONT_Y = HD_BUS_STOP_ANCHOR.benchSeatY + 28; // 600, standing clean
 const DOOR_PAUSE_MS = 220;
 const DOORS_CLOSING_MS = 340;
 
-export function stepBusStopSequence(state: HdBusStopRuntime, dtMs: number): void {
+export function stepBusStopSequence(
+  state: HdBusStopRuntime,
+  dtMs: number,
+  leadWestVehicle?: { x: number; halfLength: number; speedPxPerSec: number } | null,
+): void {
   state.animTimeMs += dtMs;
   const dtSec = dtMs / 1000;
 
   if (state.busPhase === "inactive") {
+    state.busSpeedPxPerSec = 0;
     if (state.girlState === "waiting") {
       state.poseTimerMs += dtMs;
       if (state.poseTimerMs >= 5200) {
@@ -323,12 +364,38 @@ export function stepBusStopSequence(state: HdBusStopRuntime, dtMs: number): void
     return;
   }
 
+  const busHalfLength = 98;
+  const clearanceToLead = (baseSpeed: number): number => {
+    if (!leadWestVehicle || state.busX <= leadWestVehicle.x) return baseSpeed;
+    const hardGap = busHalfLength + leadWestVehicle.halfLength + 32;
+    const safeGap = hardGap + 64;
+    const gap = state.busX - leadWestVehicle.x;
+    if (gap <= hardGap) return 0;
+    if (gap < safeGap) return Math.min(baseSpeed, leadWestVehicle.speedPxPerSec);
+    return baseSpeed;
+  };
+
   if (state.busPhase === "bus_arriving") {
     const dist = state.busX - HD_BUS_BAY_LANE.stopX;
-    const speed = dist < 120 ? Math.max(48, (dist / 120) * 165) : 165;
-    state.busX -= speed * dtSec;
-    if (state.busX <= HD_BUS_BAY_LANE.stopX) {
+    const baseSpeed = dist < 120 ? Math.max(48, (dist / 120) * 165) : 165;
+    let speed = clearanceToLead(baseSpeed);
+    let stepDist = Math.min(dist, speed * dtSec);
+    if (leadWestVehicle && state.busX > leadWestVehicle.x) {
+      const hardGap = busHalfLength + leadWestVehicle.halfLength + 32;
+      const maxAdvance = Math.max(0, state.busX - leadWestVehicle.x - hardGap);
+      if (stepDist > maxAdvance) {
+        stepDist = maxAdvance;
+        speed = dtSec > 0 ? stepDist / dtSec : 0;
+      }
+    }
+    state.busX -= stepDist;
+    state.busSpeedPxPerSec = speed;
+    if (stepDist > 0.001) {
+      state.busAnimTimeMs += dtMs * (speed / 165);
+    }
+    if (state.busX <= HD_BUS_BAY_LANE.stopX + 0.01) {
       state.busX = HD_BUS_BAY_LANE.stopX;
+      state.busSpeedPxPerSec = 0;
       state.busPhase = "boarding";
       state.girlState = "rising";
       state.girlPose = "walk";
@@ -339,6 +406,7 @@ export function stepBusStopSequence(state: HdBusStopRuntime, dtMs: number): void
   }
 
   if (state.busPhase === "boarding") {
+    state.busSpeedPxPerSec = 0;
     if (state.girlState === "rising") {
       state.riseProgressMs = Math.min(RISE_DURATION_MS, state.riseProgressMs + dtMs);
       const t = state.riseProgressMs / RISE_DURATION_MS;
@@ -372,6 +440,7 @@ export function stepBusStopSequence(state: HdBusStopRuntime, dtMs: number): void
   }
 
   if (state.busPhase === "doors_closing") {
+    state.busSpeedPxPerSec = 0;
     state.boardingWaitMs += dtMs;
     if (state.boardingWaitMs >= DOORS_CLOSING_MS) {
       state.busPhase = "bus_departing";
@@ -382,10 +451,25 @@ export function stepBusStopSequence(state: HdBusStopRuntime, dtMs: number): void
 
   if (state.busPhase === "bus_departing") {
     const traveled = HD_BUS_BAY_LANE.stopX - state.busX;
-    const speed = traveled < 120 ? Math.max(58, (traveled / 120) * 180 + 58) : 190;
-    state.busX -= speed * dtSec;
+    const baseSpeed = traveled < 120 ? Math.max(58, (traveled / 120) * 180 + 58) : 190;
+    let speed = clearanceToLead(baseSpeed);
+    let stepDist = speed * dtSec;
+    if (leadWestVehicle && state.busX > leadWestVehicle.x) {
+      const hardGap = busHalfLength + leadWestVehicle.halfLength + 32;
+      const maxAdvance = Math.max(0, state.busX - leadWestVehicle.x - hardGap);
+      if (stepDist > maxAdvance) {
+        stepDist = maxAdvance;
+        speed = dtSec > 0 ? stepDist / dtSec : 0;
+      }
+    }
+    state.busX -= stepDist;
+    state.busSpeedPxPerSec = speed;
+    if (stepDist > 0.001) {
+      state.busAnimTimeMs += dtMs * (speed / 165);
+    }
     if (state.busX <= HD_BUS_BAY_LANE.despawnX) {
       state.busX = HD_BUS_BAY_LANE.spawnX;
+      state.busSpeedPxPerSec = 0;
       state.busPhase = "inactive";
     }
   }

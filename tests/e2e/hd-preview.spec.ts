@@ -228,7 +228,7 @@ test.describe("GitHem Phase 2.1B.1 - Expanded HD Vietnamese Neighborhood (?art=h
     let sawOpenBoarding = false;
     let sawDoorsClosing = false;
     let sawDeparting = false;
-    for (let i = 0; i < 240; i++) {
+    for (let i = 0; i < 420; i++) {
       await page.clock.runFor(60);
       const phase = await canvas.getAttribute("data-bus-phase");
       const doors = await canvas.getAttribute("data-bus-doors");
@@ -805,5 +805,76 @@ test.describe("GitHem Phase 2.1B.1 - Expanded HD Vietnamese Neighborhood (?art=h
       await page.clock.runFor(45);
     }
     await shot("17-rc-bus-boarding-18h.png");
+  });
+
+  test("renders attached vehicle lamps at Dusk/Night, suppresses at Day, and shows grounded Day shadows", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1366, height: 768 });
+
+    // Compare Day vs Night on identical pinned Fit scene (shows entire roadway y=682..810)
+    await page.goto("/?art=hd&freezeClock=1&fixture=high-activity&tz=UTC&time=2026-05-10T12:00:00Z");
+    await waitForHdReady(page);
+    await page.getByTestId("camera-fit").click();
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const dayPng = await captureCanvasBuffer(page);
+
+    await page.goto("/?art=hd&freezeClock=1&fixture=high-activity&tz=UTC&time=2026-05-10T21:00:00Z");
+    await waitForHdReady(page);
+    await page.getByTestId("camera-fit").click();
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const nightPng = await captureCanvasBuffer(page);
+
+    // Night vs Day on the same scene must visibly differ in rendered canvas pixels (headlight/tail + grade)
+    expect(Buffer.compare(dayPng, nightPng)).not.toBe(0);
+
+    // Sample rendered pixel brightness in front of eastbound scooter vs behind at Night in Fit view
+    const sample = await page.evaluate(() => {
+      const c = document.querySelector('[data-testid="alley-canvas"]') as HTMLCanvasElement;
+      const ctx = c.getContext("2d")!;
+      const worldW = 2688;
+      const worldH = 810;
+      const scale = Math.min(c.width / worldW, c.height / worldH);
+      const drawW = worldW * scale;
+      const drawH = worldH * scale;
+      const ox = (c.width - drawW) / 2;
+      const oy = (c.height - drawH) / 2;
+      const toScreen = (wx: number, wy: number): [number, number] => [
+        Math.round(ox + wx * scale),
+        Math.round(oy + wy * scale),
+      ];
+      const maxIn = (wx: number, wy: number, r = 6) => {
+        const [sx, sy] = toScreen(wx, wy);
+        const img = ctx.getImageData(
+          Math.max(0, sx - r),
+          Math.max(0, sy - r),
+          r * 2,
+          r * 2,
+        ).data;
+        let maxR = 0;
+        let maxL = 0;
+        for (let i = 0; i < img.length; i += 4) {
+          const red = img[i]!;
+          const g = img[i + 1]!;
+          const b = img[i + 2]!;
+          const dominance = red - Math.max(g, b);
+          if (dominance > maxR) maxR = dominance;
+          const l = (red + g + b) / 3;
+          if (l > maxL) maxL = l;
+        }
+        return { sx, sy, maxR, maxL: Math.round(maxL) };
+      };
+      // Eastbound scooter anchor at (820, 796): head ~ (848, 740), beam center ~ (878, 740), tail ~ (779, 766)
+      return {
+        inFront: maxIn(878, 740, 8),
+        tailSpot: maxIn(779, 766, 6),
+        roadControl: maxIn(660, 740, 8),
+      };
+    });
+    expect(sample.inFront.maxL, "Headlight beam brightens asphalt ahead of eastbound scooter").toBeGreaterThan(
+      sample.roadControl.maxL + 15,
+    );
+    expect(sample.tailSpot.maxR, "Red tail lamp emits visible red glow at rear of scooter").toBeGreaterThan(35);
   });
 });

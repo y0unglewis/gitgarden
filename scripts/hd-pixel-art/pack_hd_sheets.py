@@ -896,16 +896,73 @@ def make_cat_walk_4(base: Image.Image) -> List[Image.Image]:
     return [base.copy(), frame(1, -1, 1), frame(0, 0, 2), frame(-1, 1, -1)]
 
 
-def make_rider_cruise_2(base: Image.Image) -> List[Image.Image]:
+def make_rider_wheel_spin_4(
+    base: Image.Image,
+    wheels: List[Tuple[int, int, int, int]],
+    clockwise: bool = True,
+) -> List[Image.Image]:
+    """
+    Generates 4 articulated wheel-rotation frames while keeping 100% of the rider,
+    chassis, mirrors, lamps, and silhouette completely stationary (zero bobbing/shifting).
+
+    Each wheel tuple is (cx, cy, r_in, r_out):
+    - Pixels inside r_in (metallic hub/spokes) rotate angularly in 90-degree increments.
+    - Pixels in (r_in, r_out] (rubber tread highlights) shift subtler dark/mid bands.
+    - Strictly masks updates to existing opaque wheel pixels inside r_out so chassis paint
+      and transparency are never overwritten.
+    """
+    import math
+
     w, h = base.size
-    wheel_y = h - 18
-    f1 = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    f1.alpha_composite(base.crop((0, wheel_y, w, h)), (0, wheel_y))
-    f1.alpha_composite(base.crop((0, 1, w, wheel_y + 1)), (0, 0))
-    d = ImageDraw.Draw(f1)
-    d.point((18, h - 10), fill=(224, 226, 232, 255))
-    d.point((w - 18, h - 10), fill=(224, 226, 232, 255))
-    return [base.copy(), f1]
+    frames: List[Image.Image] = [base.copy()]
+    base_px = base.load()
+    direction = 1 if clockwise else -1
+
+    for f_idx in range(1, 4):
+        out = base.copy()
+        out_px = out.load()
+        angle_offset = direction * f_idx * (math.pi / 4.0)
+
+        for cx, cy, r_in, r_out in wheels:
+            y0 = max(0, cy - r_out)
+            y1 = min(h, cy + r_out + 1)
+            x0 = max(0, cx - r_out)
+            x1 = min(w, cx + r_out + 1)
+
+            for y in range(y0, y1):
+                dy = y - cy
+                for x in range(x0, x1):
+                    r, g, b, a = base_px[x, y]
+                    if a < 200:
+                        continue
+                    dx = x - cx
+                    dist = math.hypot(dx, dy)
+                    if dist > r_out or dist < 1.5:
+                        continue
+                    # Preserve light body panels that occasionally overlap the upper fender arc
+                    luma = (r * 3 + g * 4 + b) // 8
+                    if luma > 188:
+                        continue
+
+                    theta = math.atan2(dy, dx) + angle_offset
+                    if dist <= r_in:
+                        # Metallic rim spoke shimmer (4 balanced spokes)
+                        spoke = abs(math.sin(theta * 2.0))
+                        delta = 26 if spoke > 0.78 else (-14 if spoke < 0.25 else 0)
+                    else:
+                        # Subtle tire tread tick rotation
+                        tread = math.sin(theta * 4.0)
+                        delta = 10 if tread > 0.65 else (-8 if tread < -0.65 else 0)
+
+                    if delta != 0:
+                        out_px[x, y] = (
+                            max(18, min(232, r + delta)),
+                            max(18, min(232, g + delta)),
+                            max(18, min(232, b + delta)),
+                            a,
+                        )
+        frames.append(out)
+    return frames
 
 
 def make_lifestyle_2(base: Image.Image, dy_upper: int = -1, split_ratio: float = 0.45) -> List[Image.Image]:
@@ -1237,7 +1294,7 @@ def main() -> None:
             ("hd_prop_noticeboard", [noticeboard], 38, 88, None, {"w": 64, "h": 14, "offsetX": -32, "offsetY": -12}),
             ("hd_bldg_hcmute", [bldg_hcmute], 245, 506, None, None),
             ("hd_bldg_bus_shelter", [bus_shelter], 119, 148, None, {"w": 204, "h": 24, "offsetX": -102, "offsetY": -22}),
-            ("hd_city_bus_closed", [bus_closed], 102, 82, None, None),
+            ("hd_city_bus_closed", make_rider_wheel_spin_4(bus_closed, [(55, 72, 7, 12), (148, 72, 7, 12)], clockwise=False), 102, 82, 95, None),
             ("hd_city_bus_open", [bus_open], 102, 82, None, None),
         ],
         "hdRightArch",
@@ -1334,8 +1391,8 @@ def main() -> None:
             ("hd_student_girl_idle", make_idle_girl_4(student_girl0), 17, 94, 620, None),
             ("hd_student_boy_walk", make_walk_cycle_4(student_walk_a, student_walk_b, 0.65), 22, 94, 170, None),
             ("hd_pedestrian_walk", make_walk_cycle_4(ped_walk_0, None, 0.67), 22, 94, 170, None),
-            ("hd_rider_scooter", make_rider_cruise_2(rider_scooter0), 48, 93, 160, None),
-            ("hd_rider_delivery", make_rider_cruise_2(rider_delivery0), 48, 95, 160, None),
+            ("hd_rider_scooter", make_rider_wheel_spin_4(rider_scooter0, [(18, 83, 6, 10), (84, 82, 6, 10)], clockwise=True), 48, 93, 90, None),
+            ("hd_rider_delivery", make_rider_wheel_spin_4(rider_delivery0, [(19, 83, 7, 11), (82, 80, 7, 11)], clockwise=True), 48, 95, 90, None),
         ],
         "hdCharacters",
         "hd-characters-sheet.png",

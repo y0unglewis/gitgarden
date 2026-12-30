@@ -7,6 +7,7 @@ import {
   type HdSceneModel,
 } from "./hd-scene";
 import {
+  computeSafeBusSpawnX,
   createInitialBusStopRuntime,
   createInitialCafeOwner,
   getBusGirlSpriteId,
@@ -20,6 +21,7 @@ import {
   type HdCafeOwnerRuntime,
   type HdTimeTransitionReason,
 } from "./hd-residents";
+import { getHdVehicleHalfLength } from "./hd-vehicle";
 
 export const HD_SIMULATION_CAPS = {
   FIXED_STEP_MS: 20,
@@ -69,6 +71,7 @@ export interface HdTrafficActor {
   x: number;
   y: number;
   speedPxPerSec: number;
+  currentSpeedPxPerSec: number;
   animTimeMs: number;
 }
 
@@ -243,6 +246,7 @@ export function createInitialHdSimulation(
       x: 820,
       y: HD_ROAD_LANES.east.y,
       speedPxPerSec: 80,
+      currentSpeedPxPerSec: 80,
       animTimeMs: 0,
     });
   }
@@ -254,6 +258,7 @@ export function createInitialHdSimulation(
       x: 1620,
       y: HD_ROAD_LANES.west.y,
       speedPxPerSec: 84,
+      currentSpeedPxPerSec: 84,
       animTimeMs: 90,
     });
   }
@@ -265,6 +270,7 @@ export function createInitialHdSimulation(
       x: 1960,
       y: HD_ROAD_LANES.east.y,
       speedPxPerSec: 76,
+      currentSpeedPxPerSec: 76,
       animTimeMs: 40,
     });
   }
@@ -359,6 +365,9 @@ export function reconcileHdSimulationTime(
   if (!scene.cafeOpen && state.residents.cafeOwner.present) {
     state.residents.cafeOwner.action = "idle";
   }
+  const westVehicles = state.traffic
+    .filter((v) => v.lane === "west")
+    .map((v) => ({ x: v.x, halfLength: getHdVehicleHalfLength(v.spriteId) }));
   state.residents.busStop = reconcileBusStopForTime(
     state.residents.busStop,
     localDate,
@@ -368,58 +377,131 @@ export function reconcileHdSimulationTime(
       reducedMotion: options.reducedMotion ?? false,
       reason: options.reason,
       timeZone: options.timeZone,
+      westVehicles,
     },
   );
   return state;
 }
 
+const VEHICLE_GAP_MARGIN = 32;
+const VEHICLE_SAFE_BUFFER = 64;
+const VEHICLE_ACCEL_PX_S2 = 160;
+const VEHICLE_DECEL_PX_S2 = 280;
+
+/**
+ * Two-phase deterministic lane advance:
+ * - Phase 1 moves vehicles front-to-back monotonically with footprint spacing and
+ *   velocity-synced wheel animation, NEVER wrapping during follower calculation.
+ * - Phase 2 wraps exited vehicles back to spawnX ONLY when the spawn zone is clear,
+ *   preventing wraparound teleports and spawn-point overlaps.
+ */
 function advanceLane(
   vehicles: HdTrafficActor[],
   laneName: "west" | "east",
   dtSec: number,
   dtMs: number,
-  activeBusX: number | null,
+  activeBus: { x: number; halfLength: number; speedPxPerSec: number } | null,
 ): void {
   const lane = HD_ROAD_LANES[laneName];
   const sorted = [...vehicles].sort((a, b) => (lane.dir === 1 ? b.x - a.x : a.x - b.x));
-  let prevX: number | null = null;
-  let prevSpeed = 0;
 
+  // Phase 1: monotonic forward motion front-to-back (no wrapping yet)
+  for (let i = 0; i < sorted.length; i++) {
+    const v = sorted[i]!;
+    const vHalf = getHdVehicleHalfLength(v.spriteId);
+    let targetSpeed = v.speedPxPerSec;
+    let tightestHardLimitX: number | null = null;
+
+    const considerObstacle = (obsX: number, obsHalf: number, obsSpeed: number) => {
+      const gap = (obsX - v.x) * lane.dir;
+      if (gap <= 0) return;
+      const hardGap = vHalf + obsHalf + VEHICLE_GAP_MARGIN;
+      const safeGap = hardGap + VEHICLE_SAFE_BUFFER;
+      if (gap <= hardGap) {
+        targetSpeed = 0;
+      } else if (gap < safeGap) {
+        const blend = (gap - hardGap) / VEHICLE_SAFE_BUFFER;
+        targetSpeed = Math.min(targetSpeed, obsSpeed + (targetSpeed - obsSpeed) * blend);
+      }
+      const maxXInDir = lane.dir === 1 ? obsX - hardGap : obsX + hardGap;
+      if (
+        tightestHardLimitX === null ||
+        (lane.dir === 1 ? maxXInDir < tightestHardLimitX : maxXInDir > tightestHardLimitX)
+      ) {
+        tightestHardLimitX = maxXInDir;
+      }
+    };
+
+    // Preceding vehicle in the same lane (strictly ahead, guaranteed unwrapped)
+    if (i > 0) {
+      const prev = sorted[i - 1]!;
+      considerObstacle(prev.x, getHdVehicleHalfLength(prev.spriteId), prev.currentSpeedPxPerSec);
+    }
+
+    // Westbound traffic yields cleanly behind active city bus inside bus bay/lane
+    if (laneName === "west" && activeBus !== null) {
+      considerObstacle(activeBus.x, activeBus.halfLength, activeBus.speedPxPerSec);
+    }
+
+    // Smooth acceleration / braking response
+    const prevSpeed = Number.isFinite(v.currentSpeedPxPerSec) ? v.currentSpeedPxPerSec : v.speedPxPerSec;
+    if (targetSpeed === 0 && tightestHardLimitX !== null) {
+      const remaining = (tightestHardLimitX - v.x) * lane.dir;
+      if (remaining <= 0.5) {
+        v.currentSpeedPxPerSec = 0;
+      } else {
+        v.currentSpeedPxPerSec = Math.max(0, prevSpeed - VEHICLE_DECEL_PX_S2 * dtSec);
+      }
+    } else if (prevSpeed < targetSpeed) {
+      v.currentSpeedPxPerSec = Math.min(targetSpeed, prevSpeed + VEHICLE_ACCEL_PX_S2 * dtSec);
+    } else {
+      v.currentSpeedPxPerSec = Math.max(targetSpeed, prevSpeed - VEHICLE_DECEL_PX_S2 * dtSec);
+    }
+
+    let delta = lane.dir * v.currentSpeedPxPerSec * dtSec;
+    if (tightestHardLimitX !== null) {
+      const maxMove = Math.max(0, (tightestHardLimitX - v.x) * lane.dir);
+      if (Math.abs(delta) > maxMove) {
+        delta = lane.dir * maxMove;
+        v.currentSpeedPxPerSec = dtSec > 0 ? maxMove / dtSec : 0;
+      }
+    }
+
+    v.x += delta;
+    const actualMove = Math.abs(delta);
+    // Wheel animation strictly synchronized with actual linear travel (frozen when stopped)
+    if (actualMove > 0.001 && v.speedPxPerSec > 0) {
+      const ratio = Math.min(1.6, (actualMove / dtSec) / v.speedPxPerSec);
+      v.animTimeMs += dtMs * ratio;
+    }
+  }
+
+  // Phase 2: legal offscreen wraparound after all lane positions are finalized
   for (const v of sorted) {
-    v.animTimeMs += dtMs;
-    let speed = v.speedPxPerSec;
-
-    // Westbound traffic yields gracefully behind active city bus inside bus bay
-    if (laneName === "west" && activeBusX !== null) {
-      const gapToBus = v.x - activeBusX;
-      if (gapToBus > 0 && gapToBus < HD_SIMULATION_CAPS.BUS_CLEARANCE_GAP) {
-        speed = 0;
+    const pastDespawn = lane.dir === 1 ? v.x > lane.despawnX : v.x < lane.despawnX;
+    if (!pastDespawn) continue;
+    const vHalf = getHdVehicleHalfLength(v.spriteId);
+    let spawnClear = true;
+    for (const other of sorted) {
+      if (other.id === v.id) continue;
+      const minSpawnGap = vHalf + getHdVehicleHalfLength(other.spriteId) + VEHICLE_GAP_MARGIN;
+      if (Math.abs(other.x - lane.spawnX) < minSpawnGap) {
+        spawnClear = false;
+        break;
       }
     }
-
-    if (prevX !== null) {
-      const gap = lane.dir === 1 ? prevX - v.x : v.x - prevX;
-      if (gap <= HD_SIMULATION_CAPS.HARD_VEHICLE_STOP_GAP) {
-        speed = 0;
-      } else if (gap < HD_SIMULATION_CAPS.SAFE_VEHICLE_FOLLOW_GAP) {
-        speed = Math.min(speed, prevSpeed);
+    if (spawnClear && laneName === "west" && activeBus !== null) {
+      const minBusGap = vHalf + activeBus.halfLength + VEHICLE_GAP_MARGIN;
+      if (Math.abs(activeBus.x - lane.spawnX) < minBusGap || activeBus.x >= lane.spawnX - minBusGap) {
+        spawnClear = false;
       }
     }
-    v.x += lane.dir * speed * dtSec;
-    if (prevX !== null) {
-      if (lane.dir === 1 && prevX - v.x < HD_SIMULATION_CAPS.HARD_VEHICLE_STOP_GAP) {
-        v.x = prevX - HD_SIMULATION_CAPS.HARD_VEHICLE_STOP_GAP;
-      } else if (lane.dir === -1 && v.x - prevX < HD_SIMULATION_CAPS.HARD_VEHICLE_STOP_GAP) {
-        v.x = prevX + HD_SIMULATION_CAPS.HARD_VEHICLE_STOP_GAP;
-      }
-    }
-    if (lane.dir === 1 && v.x > lane.despawnX) {
+    if (spawnClear) {
       v.x = lane.spawnX;
-    } else if (lane.dir === -1 && v.x < lane.despawnX) {
-      v.x = lane.spawnX;
+    } else {
+      // Hold position cleanly offscreen beyond despawnX until spawn zone clears (zero snap)
+      v.currentSpeedPxPerSec = 0;
     }
-    prevX = v.x;
-    prevSpeed = speed;
   }
 }
 
@@ -428,7 +510,32 @@ function stepFixedHdTick(state: HdSimulationState, dtMs: number, cafeOpen: boole
   state.elapsedMs += dtMs;
 
   stepCafeOwnerResident(state.residents.cafeOwner, cafeOpen, dtMs);
-  stepBusStopSequence(state.residents.busStop, dtMs);
+
+  // Find closest westbound vehicle strictly ahead of the active city bus so the bus yields safely
+  const busStop = state.residents.busStop;
+  const westVehicles = state.traffic.filter((v) => v.lane === "west");
+  if (busStop.busPhase === "bus_arriving" && !busStop.busSpawnValidated) {
+    busStop.busX = computeSafeBusSpawnX(
+      westVehicles.map((v) => ({ x: v.x, halfLength: getHdVehicleHalfLength(v.spriteId) })),
+    );
+    busStop.busSpawnValidated = true;
+  }
+  let leadWestAheadOfBus: { x: number; halfLength: number; speedPxPerSec: number } | null = null;
+  if (busStop.busPhase !== "inactive") {
+    let bestDist = Infinity;
+    for (const v of westVehicles) {
+      const dist = busStop.busX - v.x;
+      if (dist > 0 && dist < bestDist) {
+        bestDist = dist;
+        leadWestAheadOfBus = {
+          x: v.x,
+          halfLength: getHdVehicleHalfLength(v.spriteId),
+          speedPxPerSec: v.currentSpeedPxPerSec,
+        };
+      }
+    }
+  }
+  stepBusStopSequence(busStop, dtMs, leadWestAheadOfBus);
 
   for (const npc of state.npcs) {
     npc.animTimeMs += dtMs;
@@ -440,7 +547,14 @@ function stepFixedHdTick(state: HdSimulationState, dtMs: number, cafeOpen: boole
     if (npc.x < -48) npc.x = HD_WORLD_WIDTH + 48;
   }
 
-  const activeBusX = state.residents.busStop.busPhase !== "inactive" ? state.residents.busStop.busX : null;
+  const activeBus =
+    busStop.busPhase !== "inactive"
+      ? {
+          x: busStop.busX,
+          halfLength: getHdVehicleHalfLength("hd_city_bus_closed"),
+          speedPxPerSec: busStop.busSpeedPxPerSec,
+        }
+      : null;
   advanceLane(
     state.traffic.filter((v) => v.lane === "east"),
     "east",
@@ -448,13 +562,7 @@ function stepFixedHdTick(state: HdSimulationState, dtMs: number, cafeOpen: boole
     dtMs,
     null,
   );
-  advanceLane(
-    state.traffic.filter((v) => v.lane === "west"),
-    "west",
-    dtSec,
-    dtMs,
-    activeBusX,
-  );
+  advanceLane(westVehicles, "west", dtSec, dtMs, activeBus);
 
   for (const animal of state.animals) {
     animal.animTimeMs += dtMs;
@@ -544,9 +652,11 @@ export function projectHdSimulationEntities(state: HdSimulationState): HdSceneEn
   }
 
   if (busStop.busPhase !== "inactive") {
+    const busSpriteId: HdSpriteId =
+      busStop.busPhase === "boarding" ? "hd_city_bus_open" : "hd_city_bus_closed";
     out.push({
       id: "hd_city_bus",
-      spriteId: busStop.busPhase === "boarding" ? "hd_city_bus_open" : "hd_city_bus_closed",
+      spriteId: busSpriteId,
       category: "vehicle",
       renderPass: "ySorted",
       x: Math.round(busStop.busX),
@@ -554,6 +664,10 @@ export function projectHdSimulationEntities(state: HdSimulationState): HdSceneEn
       sortY: Math.round(busStop.busY),
       layerOrder: 3,
       flipX: false,
+      staticFrame:
+        busSpriteId === "hd_city_bus_closed"
+          ? frameFor("hd_city_bus_closed", busStop.busAnimTimeMs)
+          : 0,
     });
   }
 

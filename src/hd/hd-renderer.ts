@@ -123,9 +123,22 @@ export function drawVehicleLamps(
   if (!transform) return;
   const night = lightingMode === "night";
 
-  // Headlight cone strictly pinned to headlight lens; cone art points west with apex at anchor.
+  // Batch all additive screen passes (headlight cone, subtle road sheen, tail halo) in one state block
   ctx.save();
   ctx.globalCompositeOperation = "screen";
+
+  ctx.globalAlpha = night ? 0.24 : 0.13;
+  ctx.fillStyle = "#f2c879";
+  const sheenW = entity.spriteId.startsWith("hd_city_bus_") ? 64 : 46;
+  const sheenStartX =
+    lamps.forward === 1 ? lamps.head.x + 6 : lamps.head.x - 6 - sheenW;
+  ctx.fillRect(Math.round(sheenStartX), Math.round(entity.y - 1), sheenW, 3);
+
+  ctx.globalAlpha = night ? 0.42 : 0.24;
+  ctx.fillStyle = "#e84c3d";
+  ctx.fillRect(lamps.tail.x - 3, lamps.tail.y - 2, 7, 5);
+
+  // Headlight cone strictly pinned to headlight lens; cone art points west with apex at anchor.
   ctx.globalAlpha = night ? 0.58 : 0.34;
   ctx.translate(transform.tx, transform.ty);
   ctx.scale(transform.scaleX, 1);
@@ -142,30 +155,11 @@ export function drawVehicleLamps(
   );
   ctx.restore();
 
-  // Subtle warm road sheen directly under the forward beam to ground illumination on asphalt
-  ctx.save();
-  ctx.globalCompositeOperation = "screen";
-  ctx.globalAlpha = night ? 0.24 : 0.13;
-  ctx.fillStyle = "#f2c879";
-  const sheenW = entity.spriteId.startsWith("hd_city_bus_") ? 64 : 46;
-  const sheenStartX =
-    lamps.forward === 1 ? lamps.head.x + 6 : lamps.head.x - 6 - sheenW;
-  ctx.fillRect(Math.round(sheenStartX), Math.round(entity.y - 1), sheenW, 3);
-  ctx.restore();
-
-  // Attached red tail lamp (restrained soft halo + crisp 3x3 pixel core)
-  ctx.save();
-  ctx.globalCompositeOperation = "screen";
-  ctx.globalAlpha = night ? 0.42 : 0.24;
-  ctx.fillStyle = "#e84c3d";
-  ctx.fillRect(lamps.tail.x - 3, lamps.tail.y - 2, 7, 5);
-  ctx.restore();
-
-  ctx.save();
+  // Attached crisp 3x3 red tail lamp core
   ctx.globalAlpha = night ? 0.88 : 0.64;
   ctx.fillStyle = "#e84c3d";
   ctx.fillRect(lamps.tail.x - 1, lamps.tail.y - 1, 3, 3);
-  ctx.restore();
+  ctx.globalAlpha = 1;
 }
 
 function drawHdWires(ctx: CanvasRenderingContext2D, wires: readonly OverheadWire[], isDark: boolean): void {
@@ -512,22 +506,30 @@ export class HdWorldRenderCache {
 
     if (scene.lightingMode === "dusk" || scene.lightingMode === "night") {
       for (const entity of visibleDynamic) {
-        drawVehicleLamps(ctx, entity, atlas, scene.lightingMode);
+        if (entity.category === "vehicle") {
+          drawVehicleLamps(ctx, entity, atlas, scene.lightingMode);
+        }
       }
     }
 
-    // Composite foreground railing & corner foliage AFTER vehicle lamps so beams never bleed over foreground objects
-    ctx.drawImage(
-      this.foregroundCanvas,
-      clipMin,
-      0,
-      clipW,
-      FG_HEIGHT,
-      clipMin,
-      FG_TOP_Y,
-      clipW,
-      FG_HEIGHT,
-    );
+    // Composite only the 3 occupied foreground sub-rects (railing + left/right corner foliage)
+    // AFTER vehicle lamps so beams never bleed over foreground art without blitting empty pixels.
+    const railSrcY = 770 - FG_TOP_Y;
+    const railH = HD_WORLD_HEIGHT - 770;
+    ctx.drawImage(this.foregroundCanvas, clipMin, railSrcY, clipW, railH, clipMin, 770, clipW, railH);
+    if (clipMin < 200) {
+      const lw = Math.min(200, clipMax) - clipMin;
+      if (lw > 0) {
+        ctx.drawImage(this.foregroundCanvas, clipMin, 0, lw, railSrcY, clipMin, FG_TOP_Y, lw, railSrcY);
+      }
+    }
+    if (clipMax > 2480) {
+      const rx0 = Math.max(2480, clipMin);
+      const rw = clipMax - rx0;
+      if (rw > 0) {
+        ctx.drawImage(this.foregroundCanvas, rx0, 0, rw, railSrcY, rx0, FG_TOP_Y, rw, railSrcY);
+      }
+    }
     ctx.restore();
   }
 }
